@@ -3,6 +3,10 @@
 -- Usage: put this file in a LocalScript under StarterPlayerScripts,
 -- or execute it from your executor:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
+--
+-- Controls: Fly button toggles flight. WASD/arrows move (camera-relative),
+-- Space/E up, Ctrl/Alt/Q down, speed slider sets flight speed,
+-- RightShift shows/hides the UI. Drag the title bar to move the window.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -20,15 +24,22 @@ if previousGui then
 	previousGui:Destroy()
 end
 
-local ACCENT = Color3.fromRGB(124, 92, 255)
-local ACCENT_DARK = Color3.fromRGB(88, 60, 220)
-local BG = Color3.fromRGB(19, 19, 27)
-local PANEL = Color3.fromRGB(30, 30, 43)
-local PANEL_HOVER = Color3.fromRGB(38, 38, 54)
-local TEXT = Color3.fromRGB(245, 245, 250)
-local MUTED = Color3.fromRGB(148, 148, 168)
-local GREEN = Color3.fromRGB(74, 222, 128)
-local RED = Color3.fromRGB(248, 113, 113)
+-- One graphite neutral ramp. Amber is the single accent, reserved for
+-- the Fly-on state, the status lamp and the slider fill.
+local BG = Color3.fromRGB(23, 24, 26)
+local RAISED = Color3.fromRGB(38, 40, 43)
+local RAISED_HOVER = Color3.fromRGB(47, 50, 54)
+local TRACK = Color3.fromRGB(52, 55, 60)
+local PRIMARY = Color3.fromRGB(237, 238, 240)
+local SECONDARY = Color3.fromRGB(168, 173, 179)
+local MUTED = Color3.fromRGB(124, 130, 138)
+local DOT_OFF = Color3.fromRGB(110, 116, 123)
+local AMBER = Color3.fromRGB(242, 169, 59)
+local AMBER_HOVER = Color3.fromRGB(217, 142, 38)
+local ON_TEXT = Color3.fromRGB(26, 20, 8)
+
+local FONT = Enum.Font.GothamMedium
+local FONT_CODE = Enum.Font.Code
 
 local function corner(parent, radius)
 	local c = Instance.new("UICorner")
@@ -37,25 +48,14 @@ local function corner(parent, radius)
 	return c
 end
 
-local function stroke(parent, color, transparency, thickness)
+local function hairline(parent)
 	local s = Instance.new("UIStroke")
-	s.Color = color
-	s.Transparency = transparency
-	s.Thickness = thickness or 1
+	s.Color = Color3.fromRGB(255, 255, 255)
+	s.Transparency = 0.9
+	s.Thickness = 1
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Parent = parent
 	return s
-end
-
-local function gradient(parent, color1, color2)
-	local g = Instance.new("UIGradient")
-	g.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, color1),
-		ColorSequenceKeypoint.new(1, color2),
-	})
-	g.Rotation = 35
-	g.Parent = parent
-	return g
 end
 
 local function label(parent, text, size, pos, font, textSize, color, alignX)
@@ -63,11 +63,12 @@ local function label(parent, text, size, pos, font, textSize, color, alignX)
 	l.BackgroundTransparency = 1
 	l.Position = pos
 	l.Size = size
-	l.Font = font or Enum.Font.GothamMedium
+	l.Font = font or FONT
 	l.Text = text
-	l.TextSize = textSize or 14
-	l.TextColor3 = color or TEXT
+	l.TextSize = textSize or 13
+	l.TextColor3 = color or PRIMARY
 	l.TextXAlignment = alignX or Enum.TextXAlignment.Left
+	l.TextYAlignment = Enum.TextYAlignment.Center
 	l.Parent = parent
 	return l
 end
@@ -80,167 +81,189 @@ gui.DisplayOrder = 10
 gui.Parent = player:WaitForChild("PlayerGui")
 
 --// Main frame --------------------------------------------------------------
+-- 312 wide, 16px edges, content on a 4px grid.
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.Position = UDim2.new(0.5, 0, 0.5, 0)
-main.Size = UDim2.fromOffset(310, 264)
+main.Size = UDim2.fromOffset(312, 276)
 main.BackgroundColor3 = BG
 main.BorderSizePixel = 0
 main.Active = true
 main.Parent = gui
-corner(main, 14)
-stroke(main, ACCENT, 0.35, 1.5)
-gradient(main, Color3.fromRGB(28, 26, 40), Color3.fromRGB(16, 16, 24))
+corner(main, 16)
+hairline(main)
 
 -- Title bar (drag handle)
 local titleBar = Instance.new("Frame")
 titleBar.Name = "TitleBar"
-titleBar.Size = UDim2.new(1, 0, 0, 46)
+titleBar.Size = UDim2.new(1, 0, 0, 48)
 titleBar.BackgroundTransparency = 1
 titleBar.Active = true
 titleBar.Parent = main
 
-local icon = Instance.new("Frame")
-icon.Position = UDim2.fromOffset(14, 7)
-icon.Size = UDim2.fromOffset(32, 32)
-icon.BackgroundColor3 = ACCENT
-icon.BorderSizePixel = 0
-icon.Parent = titleBar
-corner(icon, 9)
-label(icon, "A", UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), Enum.Font.GothamBold, 18, Color3.new(1, 1, 1), Enum.TextXAlignment.Center).TextYAlignment = Enum.TextYAlignment.Center
-
-label(titleBar, "Asterion", UDim2.fromOffset(180, 18), UDim2.fromOffset(54, 5), Enum.Font.GothamBold, 18)
-label(titleBar, "client hub", UDim2.fromOffset(180, 12), UDim2.fromOffset(54, 24), Enum.Font.GothamMedium, 11, MUTED)
+label(titleBar, "Asterion", UDim2.fromOffset(180, 20), UDim2.fromOffset(16, 8), FONT, 16, PRIMARY)
+label(titleBar, "Flight controls", UDim2.fromOffset(180, 16), UDim2.fromOffset(16, 28), FONT, 11, MUTED)
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Position = UDim2.fromOffset(266, 8)
-closeBtn.Size = UDim2.fromOffset(30, 30)
-closeBtn.BackgroundColor3 = PANEL
+closeBtn.Position = UDim2.fromOffset(264, 8)
+closeBtn.Size = UDim2.fromOffset(32, 32)
+closeBtn.BackgroundColor3 = RAISED
 closeBtn.BorderSizePixel = 0
-closeBtn.Font = Enum.Font.GothamBold
+closeBtn.Font = FONT
 closeBtn.Text = "X"
 closeBtn.TextSize = 13
-closeBtn.TextColor3 = MUTED
+closeBtn.TextColor3 = SECONDARY
 closeBtn.AutoButtonColor = false
 closeBtn.Parent = titleBar
-corner(closeBtn, 9)
-stroke(closeBtn, Color3.fromRGB(255, 255, 255), 0.9, 1)
+corner(closeBtn, 8)
+hairline(closeBtn)
 
+closeBtn.MouseEnter:Connect(function()
+	closeBtn.BackgroundColor3 = RAISED_HOVER
+	closeBtn.TextColor3 = PRIMARY
+end)
+closeBtn.MouseLeave:Connect(function()
+	closeBtn.BackgroundColor3 = RAISED
+	closeBtn.TextColor3 = SECONDARY
+end)
 closeBtn.MouseButton1Click:Connect(function()
 	gui.Enabled = false
 end)
 
 -- Divider
 local divider = Instance.new("Frame")
-divider.Position = UDim2.fromOffset(14, 48)
-divider.Size = UDim2.fromOffset(282, 1)
+divider.Position = UDim2.fromOffset(16, 48)
+divider.Size = UDim2.fromOffset(280, 1)
 divider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-divider.BackgroundTransparency = 0.88
+divider.BackgroundTransparency = 0.9
 divider.BorderSizePixel = 0
 divider.Parent = main
 
 -- Status row
 local statusDot = Instance.new("Frame")
-statusDot.Position = UDim2.fromOffset(14, 60)
-statusDot.Size = UDim2.fromOffset(10, 10)
-statusDot.BackgroundColor3 = RED
+statusDot.Position = UDim2.fromOffset(16, 62)
+statusDot.Size = UDim2.fromOffset(12, 12)
+statusDot.BackgroundColor3 = DOT_OFF
 statusDot.BorderSizePixel = 0
 statusDot.Parent = main
-corner(statusDot, 5)
+corner(statusDot, 6)
 
-local statusLabel = label(main, "Fly is off", UDim2.fromOffset(160, 14), UDim2.fromOffset(32, 58), Enum.Font.GothamMedium, 13, MUTED)
-local stateLabel = label(main, "OFF", UDim2.fromOffset(282, 14), UDim2.fromOffset(14, 58), Enum.Font.GothamBold, 11, MUTED, Enum.TextXAlignment.Right)
+local statusLabel = label(main, "Flight off", UDim2.fromOffset(160, 16), UDim2.fromOffset(36, 60), FONT, 13, SECONDARY)
 
 -- Fly button
 local flyButton = Instance.new("TextButton")
 flyButton.Name = "FlyButton"
-flyButton.Position = UDim2.fromOffset(14, 80)
-flyButton.Size = UDim2.fromOffset(282, 52)
-flyButton.BackgroundColor3 = PANEL
+flyButton.Position = UDim2.fromOffset(16, 84)
+flyButton.Size = UDim2.fromOffset(280, 52)
+flyButton.BackgroundColor3 = RAISED
 flyButton.BorderSizePixel = 0
 flyButton.Text = ""
 flyButton.AutoButtonColor = false
 flyButton.Parent = main
-corner(flyButton, 12)
-local flyStroke = stroke(flyButton, Color3.fromRGB(255, 255, 255), 0.85, 1)
+corner(flyButton, 8)
+hairline(flyButton)
 
-local flyBtnGradient = Instance.new("UIGradient")
-flyBtnGradient.Enabled = false
-flyBtnGradient.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, ACCENT),
-	ColorSequenceKeypoint.new(1, ACCENT_DARK),
-})
-flyBtnGradient.Rotation = 20
-flyBtnGradient.Parent = flyButton
+local flyLabel = label(flyButton, "Fly", UDim2.fromOffset(120, 20), UDim2.fromOffset(16, 16), FONT, 16, PRIMARY)
 
-label(flyButton, "Fly", UDim2.fromOffset(140, 22), UDim2.fromOffset(16, 8), Enum.Font.GothamBold, 18)
-local flyBtnSub = label(flyButton, "Toggle flight", UDim2.fromOffset(140, 14), UDim2.fromOffset(16, 30), Enum.Font.GothamMedium, 11, MUTED)
-local flyBtnState = label(flyButton, "OFF", UDim2.fromOffset(70, 20), UDim2.fromOffset(196, 16), Enum.Font.GothamBold, 14, MUTED, Enum.TextXAlignment.Right)
+local flyLamp = Instance.new("Frame")
+flyLamp.Position = UDim2.fromOffset(252, 20)
+flyLamp.Size = UDim2.fromOffset(12, 12)
+flyLamp.BackgroundColor3 = DOT_OFF
+flyLamp.BorderSizePixel = 0
+flyLamp.Parent = flyButton
+corner(flyLamp, 6)
 
 flyButton.MouseEnter:Connect(function()
-	if not flyEnabled then
-		flyButton.BackgroundColor3 = PANEL_HOVER
+	if flyEnabled then
+		flyButton.BackgroundColor3 = AMBER_HOVER
+	else
+		flyButton.BackgroundColor3 = RAISED_HOVER
 	end
 end)
 flyButton.MouseLeave:Connect(function()
-	if not flyEnabled then
-		flyButton.BackgroundColor3 = PANEL
+	if flyEnabled then
+		flyButton.BackgroundColor3 = AMBER
+	else
+		flyButton.BackgroundColor3 = RAISED
 	end
 end)
 
 -- Speed slider
-label(main, "Speed", UDim2.fromOffset(120, 14), UDim2.fromOffset(14, 144), Enum.Font.GothamMedium, 12, MUTED)
-local speedValue = label(main, "60", UDim2.fromOffset(282, 14), UDim2.fromOffset(14, 144), Enum.Font.GothamBold, 12, TEXT, Enum.TextXAlignment.Right)
+label(main, "Speed", UDim2.fromOffset(120, 16), UDim2.fromOffset(16, 148), FONT, 13, SECONDARY)
+local speedValue = label(main, "60", UDim2.fromOffset(280, 16), UDim2.fromOffset(16, 148), FONT_CODE, 13, PRIMARY, Enum.TextXAlignment.Right)
 
 local sliderTrack = Instance.new("Frame")
-sliderTrack.Position = UDim2.fromOffset(14, 162)
-sliderTrack.Size = UDim2.fromOffset(282, 10)
-sliderTrack.BackgroundColor3 = Color3.fromRGB(40, 40, 56)
+sliderTrack.Position = UDim2.fromOffset(16, 172)
+sliderTrack.Size = UDim2.fromOffset(280, 8)
+sliderTrack.BackgroundColor3 = TRACK
 sliderTrack.BorderSizePixel = 0
 sliderTrack.Parent = main
-corner(sliderTrack, 5)
+corner(sliderTrack, 4)
 
 local sliderFill = Instance.new("Frame")
 sliderFill.Size = UDim2.fromScale(0.26, 1)
-sliderFill.BackgroundColor3 = ACCENT
+sliderFill.BackgroundColor3 = AMBER
 sliderFill.BorderSizePixel = 0
 sliderFill.Parent = sliderTrack
-corner(sliderFill, 5)
+corner(sliderFill, 4)
 
 local sliderKnob = Instance.new("Frame")
 sliderKnob.AnchorPoint = Vector2.new(0.5, 0.5)
 sliderKnob.Position = UDim2.fromScale(0.26, 0.5)
-sliderKnob.Size = UDim2.fromOffset(18, 18)
-sliderKnob.BackgroundColor3 = Color3.new(1, 1, 1)
+sliderKnob.Size = UDim2.fromOffset(16, 16)
+sliderKnob.BackgroundColor3 = PRIMARY
 sliderKnob.BorderSizePixel = 0
 sliderKnob.ZIndex = 2
 sliderKnob.Parent = sliderTrack
-corner(sliderKnob, 9)
-stroke(sliderKnob, ACCENT, 0.2, 2)
+corner(sliderKnob, 8)
 
 -- Touch Up / Down hold buttons
 local function holdButton(text, x)
 	local b = Instance.new("TextButton")
-	b.Position = UDim2.fromOffset(x, 184)
-	b.Size = UDim2.fromOffset(137, 34)
-	b.BackgroundColor3 = PANEL
+	b.Position = UDim2.fromOffset(x, 192)
+	b.Size = UDim2.fromOffset(136, 36)
+	b.BackgroundColor3 = RAISED
 	b.BorderSizePixel = 0
-	b.Font = Enum.Font.GothamBold
+	b.Font = FONT
 	b.Text = text
 	b.TextSize = 13
-	b.TextColor3 = TEXT
+	b.TextColor3 = PRIMARY
 	b.AutoButtonColor = false
 	b.Parent = main
-	corner(b, 10)
-	stroke(b, Color3.fromRGB(255, 255, 255), 0.88, 1)
+	corner(b, 8)
+	hairline(b)
+	b.MouseEnter:Connect(function()
+		b.BackgroundColor3 = RAISED_HOVER
+	end)
+	b.MouseLeave:Connect(function()
+		b.BackgroundColor3 = RAISED
+	end)
 	return b
 end
 
-local upButton = holdButton("Up", 14)
-local downButton = holdButton("Down", 159)
+local upButton = holdButton("Up", 16)
+local downButton = holdButton("Down", 160)
 
-label(main, "WASD to move  |  Space up  |  Ctrl down  |  RightShift hides UI", UDim2.fromOffset(282, 12), UDim2.fromOffset(14, 228), Enum.Font.GothamMedium, 10, MUTED, Enum.TextXAlignment.Center)
+-- Controls hint as keycaps
+local function keycap(text, width, x)
+	local k = Instance.new("Frame")
+	k.Position = UDim2.fromOffset(x, 240)
+	k.Size = UDim2.fromOffset(width, 20)
+	k.BackgroundColor3 = RAISED
+	k.BorderSizePixel = 0
+	k.Parent = main
+	corner(k, 4)
+	hairline(k)
+	local l = label(k, text, UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), FONT_CODE, 11, PRIMARY, Enum.TextXAlignment.Center)
+	l.TextYAlignment = Enum.TextYAlignment.Center
+	return k
+end
+
+keycap("WASD", 52, 16)
+keycap("Space", 60, 76)
+keycap("Ctrl", 52, 144)
+keycap("RightShift", 92, 204)
 
 --// Fly logic ---------------------------------------------------------------
 local flySpeed = 60
@@ -259,31 +282,19 @@ end
 
 local function refreshUI()
 	if flyEnabled then
-		statusLabel.Text = "Fly is on"
-		statusLabel.TextColor3 = TEXT
-		statusDot.BackgroundColor3 = GREEN
-		stateLabel.Text = "ON"
-		stateLabel.TextColor3 = GREEN
-		flyButton.BackgroundColor3 = ACCENT
-		flyBtnGradient.Enabled = true
-		flyStroke.Color = ACCENT
-		flyStroke.Transparency = 0.45
-		flyBtnSub.TextColor3 = Color3.fromRGB(226, 222, 255)
-		flyBtnState.Text = "ON"
-		flyBtnState.TextColor3 = Color3.new(1, 1, 1)
+		statusLabel.Text = "Flight on"
+		statusLabel.TextColor3 = PRIMARY
+		statusDot.BackgroundColor3 = AMBER
+		flyButton.BackgroundColor3 = AMBER
+		flyLabel.TextColor3 = ON_TEXT
+		flyLamp.BackgroundColor3 = PRIMARY
 	else
-		statusLabel.Text = "Fly is off"
-		statusLabel.TextColor3 = MUTED
-		statusDot.BackgroundColor3 = RED
-		stateLabel.Text = "OFF"
-		stateLabel.TextColor3 = MUTED
-		flyButton.BackgroundColor3 = PANEL
-		flyBtnGradient.Enabled = false
-		flyStroke.Color = Color3.fromRGB(255, 255, 255)
-		flyStroke.Transparency = 0.85
-		flyBtnSub.TextColor3 = MUTED
-		flyBtnState.Text = "OFF"
-		flyBtnState.TextColor3 = MUTED
+		statusLabel.Text = "Flight off"
+		statusLabel.TextColor3 = SECONDARY
+		statusDot.BackgroundColor3 = DOT_OFF
+		flyButton.BackgroundColor3 = RAISED
+		flyLabel.TextColor3 = PRIMARY
+		flyLamp.BackgroundColor3 = DOT_OFF
 	end
 end
 
@@ -400,28 +411,28 @@ flyButton.MouseButton1Click:Connect(toggleFly)
 
 upButton.MouseButton1Down:Connect(function()
 	touchUp = true
-	upButton.BackgroundColor3 = PANEL_HOVER
+	upButton.BackgroundColor3 = RAISED_HOVER
 end)
 upButton.MouseButton1Up:Connect(function()
 	touchUp = false
-	upButton.BackgroundColor3 = PANEL
+	upButton.BackgroundColor3 = RAISED
 end)
 upButton.MouseLeave:Connect(function()
 	touchUp = false
-	upButton.BackgroundColor3 = PANEL
+	upButton.BackgroundColor3 = RAISED
 end)
 
 downButton.MouseButton1Down:Connect(function()
 	touchDown = true
-	downButton.BackgroundColor3 = PANEL_HOVER
+	downButton.BackgroundColor3 = RAISED_HOVER
 end)
 downButton.MouseButton1Up:Connect(function()
 	touchDown = false
-	downButton.BackgroundColor3 = PANEL
+	downButton.BackgroundColor3 = RAISED
 end)
 downButton.MouseLeave:Connect(function()
 	touchDown = false
-	downButton.BackgroundColor3 = PANEL
+	downButton.BackgroundColor3 = RAISED
 end)
 
 --// Slider ------------------------------------------------------------------
