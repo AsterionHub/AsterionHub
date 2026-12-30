@@ -27,15 +27,16 @@ if previousGui then
 end
 
 -- Black, white and grey only.
-local PANEL = Color3.fromRGB(24, 24, 24)
-local TRACK_OFF = Color3.fromRGB(38, 38, 38)
-local TRACK_ON = Color3.fromRGB(255, 255, 255)
-local KNOB_OFF = Color3.fromRGB(165, 165, 165)
-local KNOB_ON = Color3.fromRGB(24, 24, 24)
-local PRIMARY = Color3.fromRGB(255, 255, 255)
+local PANEL = Color3.fromRGB(18, 18, 18)
+local TRACK_OFF = Color3.fromRGB(34, 34, 34)
+local TRACK_ON = Color3.fromRGB(235, 235, 235)
+local KNOB_OFF = Color3.fromRGB(130, 130, 130)
+local KNOB_ON = Color3.fromRGB(20, 20, 20)
+local TITLE_TEXT = Color3.fromRGB(245, 245, 245)
+local LABEL_TEXT = Color3.fromRGB(215, 215, 215)
 
-local FONT = Enum.Font.GothamMedium
-local FONT_BOLD = Enum.Font.GothamBold
+local FONT = Enum.Font.Gotham
+local FONT_MEDIUM = Enum.Font.GothamMedium
 
 local function corner(parent, radius)
 	local c = Instance.new("UICorner")
@@ -63,7 +64,7 @@ local function label(parent, text, size, pos, font, textSize, color, alignX)
 	l.Font = font or FONT
 	l.Text = text
 	l.TextSize = textSize or 13
-	l.TextColor3 = color or PRIMARY
+	l.TextColor3 = color or TITLE_TEXT
 	l.TextXAlignment = alignX or Enum.TextXAlignment.Left
 	l.TextYAlignment = Enum.TextYAlignment.Center
 	l.Parent = parent
@@ -78,64 +79,64 @@ gui.DisplayOrder = 10
 gui.Parent = player:WaitForChild("PlayerGui")
 
 --// Main frame --------------------------------------------------------------
--- 400 x 148, 24px corner radius, 24px side inset.
+-- 380 x 112, 14px corner radius, 20px side inset.
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.Position = UDim2.new(0.5, 0, 0.5, 0)
-main.Size = UDim2.fromOffset(400, 148)
+main.Size = UDim2.fromOffset(380, 112)
 main.BackgroundColor3 = PANEL
 main.BorderSizePixel = 0
 main.Active = true
 main.Parent = gui
-corner(main, 24)
-hairline(main, 0.88)
+corner(main, 14)
+hairline(main, 0.92)
 
 -- Header (drag handle)
 local titleBar = Instance.new("Frame")
 titleBar.Name = "TitleBar"
-titleBar.Size = UDim2.new(1, 0, 0, 72)
+titleBar.Size = UDim2.new(1, 0, 0, 56)
 titleBar.BackgroundTransparency = 1
 titleBar.Active = true
 titleBar.Parent = main
 
-label(titleBar, "Asterion", UDim2.fromOffset(300, 44), UDim2.fromOffset(24, 15), FONT_BOLD, 32, PRIMARY)
+label(titleBar, "Asterion", UDim2.fromOffset(240, 56), UDim2.fromOffset(20, 0), FONT_MEDIUM, 18, TITLE_TEXT)
 
 -- Header divider
 local divider = Instance.new("Frame")
-divider.Position = UDim2.fromOffset(0, 72)
+divider.Position = UDim2.fromOffset(0, 56)
 divider.Size = UDim2.new(1, 0, 0, 1)
 divider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-divider.BackgroundTransparency = 0.86
+divider.BackgroundTransparency = 0.92
 divider.BorderSizePixel = 0
 divider.Parent = main
 
 -- Fly row: label on the left, toggle switch on the right.
-label(main, "Fly", UDim2.fromOffset(200, 44), UDim2.fromOffset(24, 88), FONT_BOLD, 20, PRIMARY)
+label(main, "Fly", UDim2.fromOffset(160, 56), UDim2.fromOffset(20, 56), FONT_MEDIUM, 15, LABEL_TEXT)
 
 local flyToggle = Instance.new("TextButton")
 flyToggle.Name = "FlyToggle"
 flyToggle.AnchorPoint = Vector2.new(1, 0.5)
-flyToggle.Position = UDim2.new(1, -24, 0, 110)
-flyToggle.Size = UDim2.fromOffset(56, 32)
+flyToggle.Position = UDim2.new(1, -20, 0, 84)
+flyToggle.Size = UDim2.fromOffset(44, 24)
 flyToggle.BackgroundColor3 = TRACK_OFF
 flyToggle.BorderSizePixel = 0
 flyToggle.Text = ""
 flyToggle.AutoButtonColor = false
 flyToggle.Parent = main
-corner(flyToggle, 16)
-hairline(flyToggle, 0.8)
+corner(flyToggle, 12)
+hairline(flyToggle, 0.86)
 
 local flyKnob = Instance.new("Frame")
 flyKnob.Name = "Knob"
 flyKnob.AnchorPoint = Vector2.new(1, 0.5)
-flyKnob.Position = UDim2.new(0, 29, 0.5, 0)
-flyKnob.Size = UDim2.fromOffset(26, 26)
+flyKnob.Position = UDim2.new(0, 21, 0.5, 0)
+flyKnob.Size = UDim2.fromOffset(18, 18)
 flyKnob.BackgroundColor3 = KNOB_OFF
 flyKnob.BorderSizePixel = 0
 flyKnob.Active = false
 flyKnob.Parent = flyToggle
-corner(flyKnob, 13)
+corner(flyKnob, 9)
 
 --// Fly logic ---------------------------------------------------------------
 local flySpeed = 60
@@ -162,8 +163,8 @@ local function refreshUI()
 	if knobTween then
 		knobTween:Cancel()
 	end
-	knobTween = TweenService:Create(flyKnob, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = on and UDim2.new(1, -3, 0.5, 0) or UDim2.new(0, 29, 0.5, 0),
+	knobTween = TweenService:Create(flyKnob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = on and UDim2.new(1, -3, 0.5, 0) or UDim2.new(0, 21, 0.5, 0),
 	})
 	knobTween:Play()
 end
