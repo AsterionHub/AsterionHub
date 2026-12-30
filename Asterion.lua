@@ -71,11 +71,14 @@ gui.ResetOnSpawn = false
 gui.DisplayOrder = 10
 gui.Parent = player:WaitForChild("PlayerGui")
 
+local MAIN_WIDTH = 380
+local MAIN_HEIGHT = 340
+
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
 main.Position = UDim2.new(0.5, 0, 0.5, 0)
-main.Size = UDim2.fromOffset(380, 112)
+main.Size = UDim2.fromOffset(MAIN_WIDTH, MAIN_HEIGHT)
 main.BackgroundColor3 = PANEL
 main.BorderSizePixel = 0
 main.Active = true
@@ -142,14 +145,73 @@ settingsButton.Position = UDim2.new(1, -76, 0, 84)
 settingsButton.Size = UDim2.fromOffset(24, 24)
 settingsButton.BackgroundColor3 = CHIP
 settingsButton.BorderSizePixel = 0
-settingsButton.Text = "⚙"
-settingsButton.TextSize = 14
-settingsButton.Font = FONT
-settingsButton.TextColor3 = LABEL_TEXT
+settingsButton.Text = ""
 settingsButton.AutoButtonColor = false
 settingsButton.Parent = main
 corner(settingsButton, 8)
 hairline(settingsButton, 0.88)
+
+local COG_BLACK = Color3.fromRGB(0, 0, 0)
+local COG_WHITE = Color3.fromRGB(255, 255, 255)
+
+local function cogStroke(parent, thickness)
+	local s = Instance.new("UIStroke")
+	s.Color = COG_WHITE
+	s.Thickness = thickness
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = parent
+	return s
+end
+
+local cog = Instance.new("Frame")
+cog.Name = "CogIcon"
+cog.AnchorPoint = Vector2.new(0.5, 0.5)
+cog.Position = UDim2.fromScale(0.5, 0.5)
+cog.Size = UDim2.fromOffset(20, 20)
+cog.BackgroundTransparency = 1
+cog.Active = false
+cog.Parent = settingsButton
+
+for i = 0, 7 do
+	local angle = i * 45
+	local rad = math.rad(angle)
+	local tooth = Instance.new("Frame")
+	tooth.Name = "Tooth"
+	tooth.AnchorPoint = Vector2.new(0.5, 0.5)
+	tooth.Position = UDim2.fromOffset(10 + math.cos(rad) * 7.5, 10 + math.sin(rad) * 7.5)
+	tooth.Size = UDim2.fromOffset(5, 4)
+	tooth.Rotation = angle
+	tooth.BackgroundColor3 = COG_BLACK
+	tooth.BorderSizePixel = 0
+	tooth.Active = false
+	tooth.Parent = cog
+	corner(tooth, 1)
+	cogStroke(tooth, 1.2)
+end
+
+local cogBody = Instance.new("Frame")
+cogBody.Name = "CogBody"
+cogBody.AnchorPoint = Vector2.new(0.5, 0.5)
+cogBody.Position = UDim2.fromOffset(10, 10)
+cogBody.Size = UDim2.fromOffset(13, 13)
+cogBody.BackgroundColor3 = COG_BLACK
+cogBody.BorderSizePixel = 0
+cogBody.Active = false
+cogBody.Parent = cog
+corner(cogBody, 7)
+cogStroke(cogBody, 1.3)
+
+local cogHole = Instance.new("Frame")
+cogHole.Name = "CogHole"
+cogHole.AnchorPoint = Vector2.new(0.5, 0.5)
+cogHole.Position = UDim2.fromOffset(10, 10)
+cogHole.Size = UDim2.fromOffset(4, 4)
+cogHole.BackgroundColor3 = COG_BLACK
+cogHole.BorderSizePixel = 0
+cogHole.Active = false
+cogHole.Parent = cog
+corner(cogHole, 2)
+cogStroke(cogHole, 1.1)
 
 settingsButton.MouseEnter:Connect(function()
 	settingsButton.BackgroundColor3 = CHIP_HOVER
@@ -166,12 +228,20 @@ settingsDivider.BackgroundTransparency = 0.92
 settingsDivider.BorderSizePixel = 0
 settingsDivider.Parent = main
 
+local settingsClip = Instance.new("Frame")
+settingsClip.Name = "SettingsClip"
+settingsClip.Position = UDim2.fromOffset(0, BASE_HEIGHT)
+settingsClip.Size = UDim2.new(1, 0, 0, 0)
+settingsClip.BackgroundTransparency = 1
+settingsClip.ClipsDescendants = true
+settingsClip.Parent = main
+
 local settingsPanel = Instance.new("Frame")
 settingsPanel.Name = "SettingsPanel"
-settingsPanel.Position = UDim2.fromOffset(0, BASE_HEIGHT)
-settingsPanel.Size = UDim2.fromOffset(380, PANEL_HEIGHT)
+settingsPanel.Position = UDim2.fromOffset(0, 0)
+settingsPanel.Size = UDim2.fromOffset(MAIN_WIDTH, PANEL_HEIGHT)
 settingsPanel.BackgroundTransparency = 1
-settingsPanel.Parent = main
+settingsPanel.Parent = settingsClip
 
 local function rowTop(index)
 	return ROW_TOP + index * (ROW_HEIGHT + ROW_GAP)
@@ -262,8 +332,7 @@ speedBox.FocusLost:Connect(function()
 	speedBox.Text = tostring(flySpeed)
 end)
 
-local settingsHeightTween = nil
-local settingsPositionTween = nil
+local settingsClipTween = nil
 
 local function setSettingsOpen(open)
 	settingsOpen = open
@@ -271,28 +340,15 @@ local function setSettingsOpen(open)
 		pendingBind = nil
 		refreshBindButtons()
 	end
-	if settingsHeightTween then
-		settingsHeightTween:Cancel()
+	if settingsClipTween then
+		settingsClipTween:Cancel()
 	end
-	if settingsPositionTween then
-		settingsPositionTween:Cancel()
-	end
-	local currentHeight = main.AbsoluteSize.Y
-	local currentPosition = main.Position
-	local targetHeight = open and (BASE_HEIGHT + PANEL_HEIGHT) or BASE_HEIGHT
-	local targetPosition = UDim2.new(
-		currentPosition.X.Scale,
-		currentPosition.X.Offset,
-		currentPosition.Y.Scale,
-		currentPosition.Y.Offset + (targetHeight - currentHeight) / 2
-	)
 	local info = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	settingsHeightTween = TweenService:Create(main, info, { Size = UDim2.fromOffset(380, targetHeight) })
-	settingsPositionTween = TweenService:Create(main, info, { Position = targetPosition })
-	settingsHeightTween:Play()
-	settingsPositionTween:Play()
+	settingsClipTween = TweenService:Create(settingsClip, info, {
+		Size = UDim2.new(1, 0, 0, open and PANEL_HEIGHT or 0),
+	})
+	settingsClipTween:Play()
 	settingsButton.BackgroundColor3 = open and CHIP_ON or CHIP
-	settingsButton.TextColor3 = open and TITLE_TEXT or LABEL_TEXT
 end
 
 settingsButton.MouseButton1Click:Connect(function()
