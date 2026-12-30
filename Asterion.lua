@@ -4,9 +4,11 @@
 -- or execute it from your executor:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
 --
--- Controls: Fly toggle (or F key) toggles flight. WASD/arrows move
--- (camera-relative), Space/E up, Ctrl/Alt/Q down, RightShift shows/hides
--- the UI. Drag the title to move it.
+-- Controls: Fly toggle (or the toggle bind, F by default) toggles flight.
+-- WASD/arrows move (camera-relative), up/down binds default to Space and
+-- LeftControl. The cog next to the toggle opens fly settings: toggle bind,
+-- speed, up bind, down bind. RightShift shows/hides the UI. Drag the
+-- title to move it.
 -- UI pass adapted with the Unslop method by Damir Sokolovsky (@heydamir), CC BY 4.0.
 
 local Players = game:GetService("Players")
@@ -17,6 +19,10 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 
 local flyEnabled = false
+local flySpeed = 60
+local toggleKey = Enum.KeyCode.F
+local upKey = Enum.KeyCode.Space
+local downKey = Enum.KeyCode.LeftControl
 local touchUp = false
 local touchDown = false
 
@@ -34,6 +40,9 @@ local KNOB_OFF = Color3.fromRGB(130, 130, 130)
 local KNOB_ON = Color3.fromRGB(20, 20, 20)
 local TITLE_TEXT = Color3.fromRGB(245, 245, 245)
 local LABEL_TEXT = Color3.fromRGB(215, 215, 215)
+local CHIP = Color3.fromRGB(28, 28, 28)
+local CHIP_ON = Color3.fromRGB(40, 40, 40)
+local CHIP_HOVER = Color3.fromRGB(46, 46, 46)
 
 local FONT = Enum.Font.Gotham
 local FONT_MEDIUM = Enum.Font.GothamMedium
@@ -88,6 +97,7 @@ main.Size = UDim2.fromOffset(380, 112)
 main.BackgroundColor3 = PANEL
 main.BorderSizePixel = 0
 main.Active = true
+main.ClipsDescendants = true
 main.Parent = gui
 corner(main, 14)
 hairline(main, 0.92)
@@ -138,8 +148,181 @@ flyKnob.Active = false
 flyKnob.Parent = flyToggle
 corner(flyKnob, 9)
 
+--// Settings cog + dropdown -------------------------------------------------
+local BASE_HEIGHT = 112
+local PANEL_HEIGHT = 184
+local ROW_HEIGHT = 36
+local ROW_GAP = 8
+local ROW_TOP = 8
+local settingsOpen = false
+local pendingBind = nil
+
+local settingsButton = Instance.new("TextButton")
+settingsButton.Name = "SettingsButton"
+settingsButton.AnchorPoint = Vector2.new(1, 0.5)
+settingsButton.Position = UDim2.new(1, -76, 0, 84)
+settingsButton.Size = UDim2.fromOffset(24, 24)
+settingsButton.BackgroundColor3 = CHIP
+settingsButton.BorderSizePixel = 0
+settingsButton.Text = "⚙"
+settingsButton.TextSize = 14
+settingsButton.Font = FONT
+settingsButton.TextColor3 = LABEL_TEXT
+settingsButton.AutoButtonColor = false
+settingsButton.Parent = main
+corner(settingsButton, 8)
+hairline(settingsButton, 0.88)
+
+settingsButton.MouseEnter:Connect(function()
+	settingsButton.BackgroundColor3 = CHIP_HOVER
+end)
+settingsButton.MouseLeave:Connect(function()
+	settingsButton.BackgroundColor3 = settingsOpen and CHIP_ON or CHIP
+end)
+
+local settingsDivider = Instance.new("Frame")
+settingsDivider.Position = UDim2.fromOffset(0, BASE_HEIGHT)
+settingsDivider.Size = UDim2.new(1, 0, 0, 1)
+settingsDivider.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+settingsDivider.BackgroundTransparency = 0.92
+settingsDivider.BorderSizePixel = 0
+settingsDivider.Parent = main
+
+local settingsPanel = Instance.new("Frame")
+settingsPanel.Name = "SettingsPanel"
+settingsPanel.Position = UDim2.fromOffset(0, BASE_HEIGHT)
+settingsPanel.Size = UDim2.fromOffset(380, PANEL_HEIGHT)
+settingsPanel.BackgroundTransparency = 1
+settingsPanel.Parent = main
+
+local function rowTop(index)
+	return ROW_TOP + index * (ROW_HEIGHT + ROW_GAP)
+end
+
+local function control(parent, width, y)
+	local b = Instance.new("TextButton")
+	b.AnchorPoint = Vector2.new(1, 0)
+	b.Position = UDim2.new(1, -20, 0, y)
+	b.Size = UDim2.fromOffset(width, ROW_HEIGHT)
+	b.BackgroundColor3 = CHIP
+	b.BorderSizePixel = 0
+	b.AutoButtonColor = false
+	b.Font = FONT
+	b.TextSize = 14
+	b.TextColor3 = TITLE_TEXT
+	b.Text = ""
+	b.Parent = parent
+	corner(b, 8)
+	hairline(b, 0.88)
+	return b
+end
+
+label(settingsPanel, "Toggle key", UDim2.fromOffset(150, ROW_HEIGHT), UDim2.fromOffset(20, rowTop(0)), FONT, 14, LABEL_TEXT)
+label(settingsPanel, "Speed", UDim2.fromOffset(150, ROW_HEIGHT), UDim2.fromOffset(20, rowTop(1)), FONT, 14, LABEL_TEXT)
+label(settingsPanel, "Up key", UDim2.fromOffset(150, ROW_HEIGHT), UDim2.fromOffset(20, rowTop(2)), FONT, 14, LABEL_TEXT)
+label(settingsPanel, "Down key", UDim2.fromOffset(150, ROW_HEIGHT), UDim2.fromOffset(20, rowTop(3)), FONT, 14, LABEL_TEXT)
+
+local toggleBindButton = control(settingsPanel, 120, rowTop(0))
+local upBindButton = control(settingsPanel, 120, rowTop(2))
+local downBindButton = control(settingsPanel, 120, rowTop(3))
+
+local speedBox = Instance.new("TextBox")
+speedBox.Name = "SpeedBox"
+speedBox.AnchorPoint = Vector2.new(1, 0)
+speedBox.Position = UDim2.new(1, -20, 0, rowTop(1))
+speedBox.Size = UDim2.fromOffset(80, ROW_HEIGHT)
+speedBox.BackgroundColor3 = CHIP
+speedBox.BorderSizePixel = 0
+speedBox.Font = FONT
+speedBox.TextSize = 14
+speedBox.TextColor3 = TITLE_TEXT
+speedBox.Text = tostring(flySpeed)
+speedBox.PlaceholderText = tostring(flySpeed)
+speedBox.ClearTextOnFocus = false
+speedBox.ClearFocusOnEnter = true
+speedBox.TextXAlignment = Enum.TextXAlignment.Center
+speedBox.Parent = settingsPanel
+corner(speedBox, 8)
+hairline(speedBox, 0.88)
+
+local bindButtons = {
+	toggle = toggleBindButton,
+	up = upBindButton,
+	down = downBindButton,
+}
+
+local function refreshBindButtons()
+	toggleBindButton.Text = toggleKey.Name
+	upBindButton.Text = upKey.Name
+	downBindButton.Text = downKey.Name
+end
+
+refreshBindButtons()
+
+local function startBindCapture(kind)
+	if pendingBind and bindButtons[pendingBind] then
+		refreshBindButtons()
+	end
+	pendingBind = kind
+	bindButtons[kind].Text = "..."
+end
+
+toggleBindButton.MouseButton1Click:Connect(function()
+	startBindCapture("toggle")
+end)
+upBindButton.MouseButton1Click:Connect(function()
+	startBindCapture("up")
+end)
+downBindButton.MouseButton1Click:Connect(function()
+	startBindCapture("down")
+end)
+
+speedBox.FocusLost:Connect(function()
+	local value = tonumber(speedBox.Text)
+	if value then
+		flySpeed = math.clamp(math.floor(value + 0.5), 10, 500)
+	end
+	speedBox.Text = tostring(flySpeed)
+end)
+
+local settingsHeightTween = nil
+local settingsPositionTween = nil
+
+local function setSettingsOpen(open)
+	settingsOpen = open
+	if pendingBind and bindButtons[pendingBind] then
+		pendingBind = nil
+		refreshBindButtons()
+	end
+	if settingsHeightTween then
+		settingsHeightTween:Cancel()
+	end
+	if settingsPositionTween then
+		settingsPositionTween:Cancel()
+	end
+	local currentHeight = main.AbsoluteSize.Y
+	local currentPosition = main.Position
+	local targetHeight = open and (BASE_HEIGHT + PANEL_HEIGHT) or BASE_HEIGHT
+	local targetPosition = UDim2.new(
+		currentPosition.X.Scale,
+		currentPosition.X.Offset,
+		currentPosition.Y.Scale,
+		currentPosition.Y.Offset + (targetHeight - currentHeight) / 2
+	)
+	local info = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	settingsHeightTween = TweenService:Create(main, info, { Size = UDim2.fromOffset(380, targetHeight) })
+	settingsPositionTween = TweenService:Create(main, info, { Position = targetPosition })
+	settingsHeightTween:Play()
+	settingsPositionTween:Play()
+	settingsButton.BackgroundColor3 = open and CHIP_ON or CHIP
+	settingsButton.TextColor3 = open and TITLE_TEXT or LABEL_TEXT
+end
+
+settingsButton.MouseButton1Click:Connect(function()
+	setSettingsOpen(not settingsOpen)
+end)
+
 --// Fly logic ---------------------------------------------------------------
-local flySpeed = 60
 
 local flyGyro = nil
 local flyVelocity = nil
@@ -281,10 +464,10 @@ local function startFly()
 		if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then
 			move += cam.RightVector
 		end
-		if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) or touchUp then
+		if UserInputService:IsKeyDown(upKey) or touchUp then
 			move += Vector3.yAxis
 		end
-		if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.LeftAlt) or UserInputService:IsKeyDown(Enum.KeyCode.Q) or touchDown then
+		if UserInputService:IsKeyDown(downKey) or touchDown then
 			move -= Vector3.yAxis
 		end
 
@@ -339,13 +522,29 @@ end)
 
 --// Visibility, respawn, death ----------------------------------------------
 UserInputService.InputBegan:Connect(function(input, processed)
+	if pendingBind then
+		if input.UserInputType == Enum.UserInputType.Keyboard then
+			local kind = pendingBind
+			pendingBind = nil
+			if input.KeyCode == Enum.KeyCode.Escape then
+				-- Escape cancels capture and restores the previous bind label.
+			elseif kind == "toggle" then
+				toggleKey = input.KeyCode
+			elseif kind == "up" then
+				upKey = input.KeyCode
+			elseif kind == "down" then
+				downKey = input.KeyCode
+			end
+			refreshBindButtons()
+		end
+		return
+	end
 	if processed then
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.RightShift then
 		gui.Enabled = not gui.Enabled
-	end
-	if input.KeyCode == Enum.KeyCode.F then
+	elseif input.KeyCode == toggleKey then
 		toggleFly()
 	end
 end)
