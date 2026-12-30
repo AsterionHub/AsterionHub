@@ -1,16 +1,3 @@
--- Asterion
--- Fully clientside Roblox script: Asterion UI with a Fly toggle.
--- Usage: put this file in a LocalScript under StarterPlayerScripts,
--- or execute it from your executor:
---   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
---
--- Controls: Fly toggle (or the toggle bind, F by default) toggles flight.
--- WASD/arrows move (camera-relative), up/down binds default to Space and
--- LeftControl. The cog next to the toggle opens fly settings: toggle bind,
--- speed, up bind, down bind. RightShift shows/hides the UI. Drag the
--- title to move it.
--- UI pass adapted with the Unslop method by Damir Sokolovsky (@heydamir), CC BY 4.0.
-
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -26,13 +13,11 @@ local downKey = Enum.KeyCode.LeftControl
 local touchUp = false
 local touchDown = false
 
--- Remove any previous Asterion UI (safe to re-execute).
 local previousGui = player:FindFirstChild("Asterion") or player.PlayerGui:FindFirstChild("Asterion")
 if previousGui then
 	previousGui:Destroy()
 end
 
--- Black, white and grey only.
 local PANEL = Color3.fromRGB(18, 18, 18)
 local TRACK_OFF = Color3.fromRGB(34, 34, 34)
 local TRACK_ON = Color3.fromRGB(235, 235, 235)
@@ -80,15 +65,12 @@ local function label(parent, text, size, pos, font, textSize, color, alignX)
 	return l
 end
 
---// ScreenGui ---------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "Asterion"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 10
 gui.Parent = player:WaitForChild("PlayerGui")
 
---// Main frame --------------------------------------------------------------
--- 380 x 112, 14px corner radius, 20px side inset.
 local main = Instance.new("Frame")
 main.Name = "Main"
 main.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -102,7 +84,6 @@ main.Parent = gui
 corner(main, 14)
 hairline(main, 0.92)
 
--- Header (drag handle)
 local titleBar = Instance.new("Frame")
 titleBar.Name = "TitleBar"
 titleBar.Size = UDim2.new(1, 0, 0, 56)
@@ -112,7 +93,6 @@ titleBar.Parent = main
 
 label(titleBar, "Asterion", UDim2.fromOffset(240, 56), UDim2.fromOffset(20, 0), FONT_MEDIUM, 18, TITLE_TEXT)
 
--- Header divider
 local divider = Instance.new("Frame")
 divider.Position = UDim2.fromOffset(0, 56)
 divider.Size = UDim2.new(1, 0, 0, 1)
@@ -121,7 +101,6 @@ divider.BackgroundTransparency = 0.92
 divider.BorderSizePixel = 0
 divider.Parent = main
 
--- Fly row: label on the left, toggle switch on the right.
 label(main, "Fly", UDim2.fromOffset(160, 56), UDim2.fromOffset(20, 56), FONT_MEDIUM, 15, LABEL_TEXT)
 
 local flyToggle = Instance.new("TextButton")
@@ -148,7 +127,6 @@ flyKnob.Active = false
 flyKnob.Parent = flyToggle
 corner(flyKnob, 9)
 
---// Settings cog + dropdown -------------------------------------------------
 local BASE_HEIGHT = 112
 local PANEL_HEIGHT = 184
 local ROW_HEIGHT = 36
@@ -322,7 +300,6 @@ settingsButton.MouseButton1Click:Connect(function()
 	setSettingsOpen(not settingsOpen)
 end)
 
---// Fly logic ---------------------------------------------------------------
 
 local flyGyro = nil
 local flyVelocity = nil
@@ -383,7 +360,6 @@ end
 local function startFly()
 	local root, humanoid = getCharacterParts()
 	if not root or not humanoid or humanoid.Health <= 0 then
-		-- Turn the UI on now and apply physics as soon as parts exist.
 		flyEnabled = true
 		refreshUI()
 		task.spawn(function()
@@ -477,7 +453,6 @@ local function startFly()
 
 		flyVelocity.Velocity = move
 		flyGyro.CFrame = cam
-		-- Fallback if the game strips BodyVelocity/BodyGyro instances.
 		currentRoot.AssemblyLinearVelocity = move
 	end)
 
@@ -492,10 +467,8 @@ local function toggleFly()
 	end
 end
 
--- Single press event only: MouseButton1Click.
 flyToggle.MouseButton1Click:Connect(toggleFly)
 
---// Dragging the window -----------------------------------------------------
 local dragging = false
 local dragStart = nil
 local frameStart = nil
@@ -520,14 +493,12 @@ titleBar.InputChanged:Connect(function(input)
 	end
 end)
 
---// Visibility, respawn, death ----------------------------------------------
 UserInputService.InputBegan:Connect(function(input, processed)
 	if pendingBind then
 		if input.UserInputType == Enum.UserInputType.Keyboard then
 			local kind = pendingBind
 			pendingBind = nil
 			if input.KeyCode == Enum.KeyCode.Escape then
-				-- Escape cancels capture and restores the previous bind label.
 			elseif kind == "toggle" then
 				toggleKey = input.KeyCode
 			elseif kind == "up" then
