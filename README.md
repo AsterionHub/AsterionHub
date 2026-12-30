@@ -15,7 +15,7 @@ Asterion — a fully clientside Roblox script with a polished UI and a Fly toggl
 ### Executor (loadstring)
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionScripts/AsterionHub/main/Asterion.lua"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
 ```
 
 ### As a LocalScript

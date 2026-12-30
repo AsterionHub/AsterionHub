@@ -2,7 +2,7 @@
 -- Fully clientside Roblox script: Asterion UI with a Fly toggle.
 -- Usage: put this file in a LocalScript under StarterPlayerScripts,
 -- or execute it from your executor:
---   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionScripts/AsterionHub/main/Asterion.lua"))()
+--   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
