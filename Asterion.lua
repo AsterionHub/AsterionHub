@@ -4,9 +4,9 @@
 -- or execute it from your executor:
 --   loadstring(game:HttpGet("https://raw.githubusercontent.com/AsterionHub/AsterionHub/main/Asterion.lua"))()
 --
--- Controls: Fly button toggles flight. WASD/arrows move (camera-relative),
--- Space/E up, Ctrl/Alt/Q down, speed slider sets flight speed,
--- RightShift shows/hides the UI. Drag the title bar to move the window.
+-- Controls: Fly button (or F key) toggles flight. WASD/arrows move
+-- (camera-relative), Space/E up, Ctrl/Alt/Q down, speed slider sets
+-- flight speed, RightShift shows/hides the UI. Drag title to move.
 -- UI pass adapted with the Unslop method by Damir Sokolovsky (@heydamir), CC BY 4.0.
 
 local Players = game:GetService("Players")
@@ -25,19 +25,19 @@ if previousGui then
 	previousGui:Destroy()
 end
 
--- One graphite neutral ramp. Amber is the single accent, reserved for
--- the Fly-on state, the status lamp and the slider fill.
-local BG = Color3.fromRGB(23, 24, 26)
-local RAISED = Color3.fromRGB(38, 40, 43)
-local RAISED_HOVER = Color3.fromRGB(47, 50, 54)
-local TRACK = Color3.fromRGB(52, 55, 60)
-local PRIMARY = Color3.fromRGB(237, 238, 240)
-local SECONDARY = Color3.fromRGB(168, 173, 179)
-local MUTED = Color3.fromRGB(124, 130, 138)
-local DOT_OFF = Color3.fromRGB(110, 116, 123)
-local AMBER = Color3.fromRGB(242, 169, 59)
-local AMBER_HOVER = Color3.fromRGB(217, 142, 38)
-local ON_TEXT = Color3.fromRGB(26, 20, 8)
+-- Black, white and grey only. The Fly-on state is the one inverted
+-- element: a white button with black text.
+local BG = Color3.fromRGB(0, 0, 0)
+local RAISED = Color3.fromRGB(38, 38, 38)
+local RAISED_HOVER = Color3.fromRGB(52, 52, 52)
+local TRACK = Color3.fromRGB(64, 64, 64)
+local PRIMARY = Color3.fromRGB(255, 255, 255)
+local SECONDARY = Color3.fromRGB(170, 170, 170)
+local MUTED = Color3.fromRGB(128, 128, 128)
+local DOT_OFF = Color3.fromRGB(110, 110, 110)
+local ACTIVE = Color3.fromRGB(255, 255, 255)
+local ACTIVE_HOVER = Color3.fromRGB(210, 210, 210)
+local ON_TEXT = Color3.fromRGB(0, 0, 0)
 
 local FONT = Enum.Font.GothamMedium
 local FONT_CODE = Enum.Font.Code
@@ -62,6 +62,7 @@ end
 local function label(parent, text, size, pos, font, textSize, color, alignX)
 	local l = Instance.new("TextLabel")
 	l.BackgroundTransparency = 1
+	l.Active = false
 	l.Position = pos
 	l.Size = size
 	l.Font = font or FONT
@@ -172,19 +173,20 @@ flyLamp.Position = UDim2.fromOffset(252, 20)
 flyLamp.Size = UDim2.fromOffset(12, 12)
 flyLamp.BackgroundColor3 = DOT_OFF
 flyLamp.BorderSizePixel = 0
+flyLamp.Active = false
 flyLamp.Parent = flyButton
 corner(flyLamp, 6)
 
 flyButton.MouseEnter:Connect(function()
 	if flyEnabled then
-		flyButton.BackgroundColor3 = AMBER_HOVER
+		flyButton.BackgroundColor3 = ACTIVE_HOVER
 	else
 		flyButton.BackgroundColor3 = RAISED_HOVER
 	end
 end)
 flyButton.MouseLeave:Connect(function()
 	if flyEnabled then
-		flyButton.BackgroundColor3 = AMBER
+		flyButton.BackgroundColor3 = ACTIVE
 	else
 		flyButton.BackgroundColor3 = RAISED
 	end
@@ -204,7 +206,7 @@ corner(sliderTrack, 4)
 
 local sliderFill = Instance.new("Frame")
 sliderFill.Size = UDim2.fromScale(0.26, 1)
-sliderFill.BackgroundColor3 = AMBER
+sliderFill.BackgroundColor3 = ACTIVE
 sliderFill.BorderSizePixel = 0
 sliderFill.Parent = sliderTrack
 corner(sliderFill, 4)
@@ -213,7 +215,7 @@ local sliderKnob = Instance.new("Frame")
 sliderKnob.AnchorPoint = Vector2.new(0.5, 0.5)
 sliderKnob.Position = UDim2.fromScale(0.26, 0.5)
 sliderKnob.Size = UDim2.fromOffset(16, 16)
-sliderKnob.BackgroundColor3 = PRIMARY
+sliderKnob.BackgroundColor3 = ON_TEXT
 sliderKnob.BorderSizePixel = 0
 sliderKnob.ZIndex = 2
 sliderKnob.Parent = sliderTrack
@@ -278,17 +280,19 @@ local function getCharacterParts()
 	if not character then
 		return nil, nil
 	end
-	return character:FindFirstChild("HumanoidRootPart"), character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart") or character:WaitForChild("HumanoidRootPart", 2)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	return root, humanoid
 end
 
 local function refreshUI()
 	if flyEnabled then
 		statusLabel.Text = "Flight on"
 		statusLabel.TextColor3 = PRIMARY
-		statusDot.BackgroundColor3 = AMBER
-		flyButton.BackgroundColor3 = AMBER
+		statusDot.BackgroundColor3 = ACTIVE
+		flyButton.BackgroundColor3 = ACTIVE
 		flyLabel.TextColor3 = ON_TEXT
-		flyLamp.BackgroundColor3 = PRIMARY
+		flyLamp.BackgroundColor3 = ON_TEXT
 	else
 		statusLabel.Text = "Flight off"
 		statusLabel.TextColor3 = SECONDARY
@@ -329,8 +333,22 @@ end
 local function startFly()
 	local root, humanoid = getCharacterParts()
 	if not root or not humanoid or humanoid.Health <= 0 then
-		flyEnabled = false
+		-- Turn the UI on now and apply physics as soon as parts exist.
+		flyEnabled = true
 		refreshUI()
+		task.spawn(function()
+			for _ = 1, 50 do
+				if not flyEnabled then
+					return
+				end
+				local r, h = getCharacterParts()
+				if r and h and h.Health > 0 then
+					startFly()
+					return
+				end
+				task.wait(0.1)
+			end
+		end)
 		return
 	end
 
@@ -395,12 +413,20 @@ local function startFly()
 
 		flyVelocity.Velocity = move
 		flyGyro.CFrame = cam
+		-- Fallback if the game strips BodyVelocity/BodyGyro instances.
+		currentRoot.AssemblyLinearVelocity = move
 	end)
 
 	refreshUI()
 end
 
+local lastToggle = 0
 local function toggleFly()
+	local now = os.clock()
+	if now - lastToggle < 0.35 then
+		return
+	end
+	lastToggle = now
 	if flyEnabled then
 		stopFly()
 	else
@@ -409,6 +435,11 @@ local function toggleFly()
 end
 
 flyButton.MouseButton1Click:Connect(toggleFly)
+flyButton.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		toggleFly()
+	end
+end)
 
 upButton.MouseButton1Down:Connect(function()
 	touchUp = true
@@ -507,6 +538,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	end
 	if input.KeyCode == Enum.KeyCode.RightShift then
 		gui.Enabled = not gui.Enabled
+	end
+	if input.KeyCode == Enum.KeyCode.F then
+		toggleFly()
 	end
 end)
 
