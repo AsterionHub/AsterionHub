@@ -326,6 +326,7 @@ local function stopFly()
 	local _, humanoid = getCharacterParts()
 	if humanoid then
 		humanoid.PlatformStand = false
+		humanoid.AutoRotate = true
 	end
 	refreshUI()
 end
@@ -370,14 +371,28 @@ local function startFly()
 	flyVelocity.Parent = root
 
 	humanoid.PlatformStand = true
+	humanoid.AutoRotate = false
 
-	flyConnection = RunService.RenderStepped:Connect(function()
+	flyConnection = RunService.Stepped:Connect(function()
 		if not flyEnabled or not flyGyro or not flyVelocity then
 			return
 		end
-		local currentRoot, _ = getCharacterParts()
+		local character = player.Character
+		local currentRoot = character and character:FindFirstChild("HumanoidRootPart")
+		local currentHumanoid = character and character:FindFirstChildOfClass("Humanoid")
 		if not currentRoot or flyVelocity.Parent ~= currentRoot then
 			return
+		end
+		if currentHumanoid then
+			if not currentHumanoid.PlatformStand then
+				currentHumanoid.PlatformStand = true
+			end
+			if currentHumanoid.AutoRotate then
+				currentHumanoid.AutoRotate = false
+			end
+		end
+		if currentRoot.Anchored then
+			currentRoot.Anchored = false
 		end
 
 		local camera = workspace.CurrentCamera
@@ -420,13 +435,7 @@ local function startFly()
 	refreshUI()
 end
 
-local lastToggle = 0
 local function toggleFly()
-	local now = os.clock()
-	if now - lastToggle < 0.35 then
-		return
-	end
-	lastToggle = now
 	if flyEnabled then
 		stopFly()
 	else
@@ -434,12 +443,9 @@ local function toggleFly()
 	end
 end
 
-flyButton.MouseButton1Click:Connect(toggleFly)
-flyButton.InputBegan:Connect(function(input)
-	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-		toggleFly()
-	end
-end)
+-- Single press event only: MouseButton1Down. (Click + InputBegan
+-- together could toggle twice and cancel out.)
+flyButton.MouseButton1Down:Connect(toggleFly)
 
 upButton.MouseButton1Down:Connect(function()
 	touchUp = true
