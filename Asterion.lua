@@ -217,7 +217,6 @@ speedBox.TextColor3 = TITLE_TEXT
 speedBox.Text = tostring(flySpeed)
 speedBox.PlaceholderText = tostring(flySpeed)
 speedBox.ClearTextOnFocus = false
-speedBox.ClearFocusOnEnter = true
 speedBox.TextXAlignment = Enum.TextXAlignment.Center
 speedBox.Parent = settingsPanel
 corner(speedBox, 8)
