@@ -7,6 +7,7 @@
 -- Controls: Fly button toggles flight. WASD/arrows move (camera-relative),
 -- Space/E up, Ctrl/Alt/Q down, speed slider sets flight speed,
 -- RightShift shows/hides the UI. Drag the title bar to move the window.
+-- UI pass adapted with the Unslop method by Damir Sokolovsky (@heydamir), CC BY 4.0.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
