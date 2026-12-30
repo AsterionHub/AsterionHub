@@ -151,13 +151,12 @@ settingsButton.Parent = main
 corner(settingsButton, 8)
 hairline(settingsButton, 0.88)
 
-local COG_BLACK = Color3.fromRGB(0, 0, 0)
-local COG_WHITE = Color3.fromRGB(255, 255, 255)
+local COG_STROKE = Color3.fromRGB(255, 255, 255)
 
-local function cogStroke(parent, thickness)
+local function cogStroke(parent)
 	local s = Instance.new("UIStroke")
-	s.Color = COG_WHITE
-	s.Thickness = thickness
+	s.Color = COG_STROKE
+	s.Thickness = 1.1
 	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 	s.Parent = parent
 	return s
@@ -167,51 +166,51 @@ local cog = Instance.new("Frame")
 cog.Name = "CogIcon"
 cog.AnchorPoint = Vector2.new(0.5, 0.5)
 cog.Position = UDim2.fromScale(0.5, 0.5)
-cog.Size = UDim2.fromOffset(20, 20)
+cog.Size = UDim2.fromOffset(24, 24)
 cog.BackgroundTransparency = 1
 cog.Active = false
 cog.Parent = settingsButton
 
-for i = 0, 7 do
-	local angle = i * 45
+local cogBody = Instance.new("Frame")
+cogBody.Name = "CogBody"
+cogBody.AnchorPoint = Vector2.new(0.5, 0.5)
+cogBody.Position = UDim2.fromOffset(12, 12)
+cogBody.Size = UDim2.fromOffset(15, 15)
+cogBody.BackgroundTransparency = 1
+cogBody.BorderSizePixel = 0
+cogBody.Active = false
+cogBody.Parent = cog
+corner(cogBody, 8)
+cogStroke(cogBody)
+
+for i = 0, 5 do
+	local angle = i * 60 - 90
 	local rad = math.rad(angle)
 	local tooth = Instance.new("Frame")
 	tooth.Name = "Tooth"
 	tooth.AnchorPoint = Vector2.new(0.5, 0.5)
-	tooth.Position = UDim2.fromOffset(10 + math.cos(rad) * 7.5, 10 + math.sin(rad) * 7.5)
-	tooth.Size = UDim2.fromOffset(5, 4)
+	tooth.Position = UDim2.fromOffset(12 + math.cos(rad) * 9.1, 12 + math.sin(rad) * 9.1)
+	tooth.Size = UDim2.fromOffset(4, 4)
 	tooth.Rotation = angle
-	tooth.BackgroundColor3 = COG_BLACK
+	tooth.BackgroundTransparency = 1
 	tooth.BorderSizePixel = 0
 	tooth.Active = false
 	tooth.Parent = cog
-	corner(tooth, 1)
-	cogStroke(tooth, 1.2)
+	corner(tooth, 1.3)
+	cogStroke(tooth)
 end
-
-local cogBody = Instance.new("Frame")
-cogBody.Name = "CogBody"
-cogBody.AnchorPoint = Vector2.new(0.5, 0.5)
-cogBody.Position = UDim2.fromOffset(10, 10)
-cogBody.Size = UDim2.fromOffset(13, 13)
-cogBody.BackgroundColor3 = COG_BLACK
-cogBody.BorderSizePixel = 0
-cogBody.Active = false
-cogBody.Parent = cog
-corner(cogBody, 7)
-cogStroke(cogBody, 1.3)
 
 local cogHole = Instance.new("Frame")
 cogHole.Name = "CogHole"
 cogHole.AnchorPoint = Vector2.new(0.5, 0.5)
-cogHole.Position = UDim2.fromOffset(10, 10)
-cogHole.Size = UDim2.fromOffset(4, 4)
-cogHole.BackgroundColor3 = COG_BLACK
+cogHole.Position = UDim2.fromOffset(12, 12)
+cogHole.Size = UDim2.fromOffset(8, 8)
+cogHole.BackgroundTransparency = 1
 cogHole.BorderSizePixel = 0
 cogHole.Active = false
 cogHole.Parent = cog
-corner(cogHole, 2)
-cogStroke(cogHole, 1.1)
+corner(cogHole, 4)
+cogStroke(cogHole)
 
 settingsButton.MouseEnter:Connect(function()
 	settingsButton.BackgroundColor3 = CHIP_HOVER
