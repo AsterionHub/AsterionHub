@@ -652,6 +652,7 @@ U.standPrefix="."
 U.promotedPlayers={}
 U.standBaseMode="summon"
 U.standModeWanted=false
+U.standTarget=nil
 U.spinEnabled=false
 U.spinSpeed=1
 U.spinAngle=0
@@ -755,7 +756,7 @@ U.standBaseCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "follow", "Walk behind the stand user at 50 walk speed" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
-{ "fix", "Stop all tasks then summon behind the stand user" },
+{ "fix", "Stop all tasks and restore the previous stand mode" },
 { "float [speed] [player]", "Float under the command user or a named player; lifts you if no target" },
 { "say <message>", "Make the stand say a message in chat" },
 { "promote <player>", "Let a player run stand commands (not summon/vanish)" },
@@ -5584,6 +5585,7 @@ end
 local onFloor=floorMode==true
 U.standBaseMode=onFloor and "fsummon" or "summon"
 U.standModeWanted=true
+U.standTarget=target
 local myChar=player.Character
 local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
 if not myRoot then
@@ -5709,6 +5711,7 @@ return
 end
 U.standBaseMode="vanish"
 U.standModeWanted=true
+U.standTarget=target
 local myChar=player.Character
 local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
 if not myRoot then
@@ -5798,6 +5801,7 @@ return
 end
 U.standBaseMode="fvanish"
 U.standModeWanted=true
+U.standTarget=target
 local myChar=player.Character
 local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
 if not myRoot then
@@ -6419,6 +6423,7 @@ return false
 end
 U.standBaseMode="follow"
 U.standModeWanted=true
+U.standTarget=target
 U.followRoot=myRoot
 U.followHumanoid=myHumanoid
 U.followSavedSpeed=myHumanoid.WalkSpeed
@@ -10964,7 +10969,7 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "follow  —  walk behind the stand user at 50 walk speed",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
-p .. "fix  —  stop all tasks and summon behind the stand user",
+p .. "fix  —  stop all tasks and restore the previous stand mode",
 p .. "float [speed] [player]  —  float under the command user or a named player; lifts you if no target",
 p .. "say <message>  —  make the stand say a message in chat",
 p .. "promote <player>  —  let a player run stand commands (not summon/vanish)",
@@ -11606,11 +11611,11 @@ U.stopFollow()
 end
 U.setOrbitPanelOpen(false)
 end
-U.resumeStandMode=function()
+U.resumeStandMode=function(target)
 if not U.standModeWanted then
 return false
 end
-local target=U.findStandPlayer()
+target=target or U.findStandPlayer() or U.standTarget
 if not target then
 return false
 end
@@ -11633,7 +11638,7 @@ end
 startStand(target)
 return U.standConnection ~=nil
 end
-U.restoreStandBase=function(resumeStand, resumeMode)
+U.restoreStandBase=function(resumeStand, resumeMode, target)
 if not resumeStand then
 return false
 end
@@ -11641,7 +11646,7 @@ if resumeMode then
 U.standBaseMode=resumeMode
 end
 U.standModeWanted=true
-if U.resumeStandMode and U.resumeStandMode() then
+if U.resumeStandMode and U.resumeStandMode(target) then
 return true
 end
 U.standModeWanted=false
@@ -13108,6 +13113,7 @@ local resumeStand,resumeMode=false,U.standBaseMode or "summon"
 if U.currentStandBaseState then
 resumeStand,resumeMode=U.currentStandBaseState()
 end
+local restoreTarget=type(options)=="table" and options.actor or nil
 local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
@@ -13116,7 +13122,7 @@ if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followCon
 return
 end
 if U.restoreStandBase then
-U.restoreStandBase(true,resumeMode)
+U.restoreStandBase(true,resumeMode,restoreTarget)
 end
 end
 local stationaryCFrame=nil
@@ -13191,6 +13197,7 @@ myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
 end)
 local connection=nil
+local deathConnection=nil
 local aimBindName="AsterionKillAim_"..tostring({})
 local aimBound=false
 local finish
@@ -13223,9 +13230,34 @@ return nil
 end
 return root,part,hum
 end
+local function targetHealthDead()
+local ok,dead=pcall(function()
+local hum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not hum then
+return false
+end
+local health=tonumber(hum.Health)
+if health and health<=0 then
+return true
+end
+return hum:GetState()==Enum.HumanoidStateType.Dead
+end)
+return ok and dead==true
+end
 local function alive()
+if targetHealthDead() then
+return false
+end
 local ok,root=pcall(currentTarget)
 return ok and root~=nil
+end
+local killedNotified=false
+local function notifyKilled()
+if killedNotified then
+return
+end
+killedNotified=true
+U.notifyAction(tag,target.DisplayName.." killed",true)
 end
 local function placeStand(targetRootPart)
 if stationary then
@@ -13280,10 +13312,7 @@ end
 end)
 local camPos=myRoot.Position+Vector3.new(0,1.5,3)
 if generic then
-local look=myRoot.CFrame and myRoot.CFrame.LookVector
-if look and look.Magnitude>0.001 then
-camPos=myRoot.Position+Vector3.new(0,1.5,0)-look.Unit*3
-end
+camPos=myRoot.Position+Vector3.new(0,1.5,0)
 end
 cam.CFrame=CFrame.lookAt(camPos,part.Position)
 pcall(function()
@@ -13377,6 +13406,22 @@ pcall(function()
 vim:SendKeyEvent(false,keyCode,false,game)
 end)
 return pressed
+end
+local nextReloadSpam=nil
+local function spamReload()
+if not generic or stopped or U.killToken~=token or not alive() then
+return
+end
+local now=os.clock()
+if nextReloadSpam==nil then
+nextReloadSpam=now+2
+return
+end
+if now<nextReloadSpam then
+return
+end
+nextReloadSpam=now+2
+pcall(pressKey,Enum.KeyCode.R,0.05)
 end
 local function canModifyTool(tool)
 if not tool then
@@ -13482,6 +13527,12 @@ connection:Disconnect()
 end)
 connection=nil
 end
+if deathConnection then
+pcall(function()
+deathConnection:Disconnect()
+end)
+deathConnection=nil
+end
 if aimBound then
 pcall(function()
 RunService:UnbindFromRenderStep(aimBindName)
@@ -13567,6 +13618,17 @@ aimAt(part)
 end
 end)
 end)
+if generic then
+deathConnection=RunService.Heartbeat:Connect(function()
+if stopped or U.killToken~=token then
+return
+end
+if targetHealthDead() then
+notifyKilled()
+finish(true)
+end
+end)
+end
 if mode=="gun" then
 local bound=pcall(function()
 RunService:BindToRenderStep(aimBindName,Enum.RenderPriority.Camera.Value+1,function()
@@ -13650,11 +13712,15 @@ if stillEmpty then
 break
 end
 else
+spamReload()
 if canModifyTool(gun) then
 pcall(U.killGunModApply,gun)
 end
 pcall(pressShot,gun,currentPart)
 shots=shots+1
+if not alive() then
+break
+end
 end
 end
 end
@@ -13679,7 +13745,11 @@ end)
 if not okTarget then
 break
 end
+spamReload()
 pcall(pressShot,fallbackTool,currentPart)
+if not alive() then
+break
+end
 task.wait(0.05)
 end
 else
@@ -13722,15 +13792,12 @@ task.wait(0.05)
 end
 end
 end
-local killed=false
-pcall(function()
-killed=targetHum.Health<=0
-end)
+local killed=targetHealthDead()
 if stopped or U.killToken~=token then
 return
 end
 if killed then
-U.notifyAction(tag,target.DisplayName.." killed",true)
+notifyKilled()
 elseif player.Character~=myChar or myHum.Parent==nil or myHum.Health<=0 then
 U.notifyAction(tag,"Stand lost",false)
 elseif target.Parent==nil or target.Character~=targetChar then
@@ -13754,11 +13821,11 @@ end
 end
 end)
 end
-U.runGkillCommand=function(rawArgs)
-return U.runKillCommand(rawArgs,{generic=true})
+U.runGkillCommand=function(rawArgs, actor)
+return U.runKillCommand(rawArgs,{generic=true,actor=actor})
 end
-U.runSgkillCommand=function(rawArgs)
-return U.runKillCommand(rawArgs,{generic=true,stationary=true})
+U.runSgkillCommand=function(rawArgs, actor)
+return U.runKillCommand(rawArgs,{generic=true,stationary=true,actor=actor})
 end
 U.arrestStandoff=3
 U.arrestActive=false
@@ -16142,9 +16209,9 @@ U.chatBring(args, stand, actor)
 elseif command=="kill" then
 U.runKillCommand(args or "")
 elseif command=="gkill" then
-U.runGkillCommand(args or "")
+U.runGkillCommand(args or "", stand and actor or nil)
 elseif command=="sgkill" then
-U.runSgkillCommand(args or "")
+U.runSgkillCommand(args or "", stand and actor or nil)
 elseif command=="arrest" then
 U.runArrestCommand(args or "")
 elseif command=="taze" then
@@ -16216,17 +16283,29 @@ else
 U.notify("FVanish", "Could not fvanish")
 end
 elseif command=="fix" then
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
 U.stopAllStandTasks()
-local target=ownerTarget()
+local target=(hasActor and ownerTarget()) or U.standTarget or ownerTarget()
 if not target then
 U.notify("Fix", "Stand user not in server")
 return
 end
+local restored=false
+if resumeStand and U.restoreStandBase then
+restored=U.restoreStandBase(true,resumeMode,target)==true
+end
+if restored then
+U.notify("Fix","Restored "..tostring(resumeMode))
+else
 startStand(target)
 if U.standConnection then
 U.notify("Fix", "Summoned")
 else
 U.notify("Fix", "Could not summon")
+end
 end
 elseif command=="float" then
 local raw=(args or ""):match("^%s*(.-)%s*$")
