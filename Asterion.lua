@@ -11897,7 +11897,7 @@ end
 U.killHoverHeight=8
 U.killUndergroundDepth=4
 U.killPunchInterval=0.45
-U.killAimWindow=0.35
+U.killAimWindow=0.6
 U.killRayMin=40
 U.killNearRadius=150
 U.killReloadWait=3.5
@@ -12032,9 +12032,14 @@ local lower=tool.Name:lower()
 if lower:find("remington",1,true) or lower:find("870",1,true) or lower:find("shotgun",1,true) then
 return true
 end
-for key in pairs(tool:GetAttributes()) do
+local ok,attrs=pcall(function()
+return tool:GetAttributes()
+end)
+if ok and type(attrs)=="table" then
+for key in pairs(attrs) do
 if tostring(key):lower():find("pellet",1,true) then
 return true
+end
 end
 end
 return false
@@ -12089,6 +12094,61 @@ return part
 end
 end
 return nil
+end
+U.killInputDrivers=nil
+U.killInputDriversAt=0
+U.killGetInputDrivers=function()
+local now=os.clock()
+if U.killInputDrivers and now-U.killInputDriversAt<0.5 then
+return U.killInputDrivers
+end
+local out={}
+U.killInputDriversAt=now
+if type(getconnections)=="function" and type(debug)=="table" and type(debug.getconstants)=="function" then
+local ok,cons=pcall(getconnections,UserInputService.InputBegan)
+if ok and type(cons)=="table" then
+for _,c in ipairs(cons) do
+local okF,f=pcall(function()
+return c.Function
+end)
+if okF and type(f)=="function" then
+local okC,cs=pcall(debug.getconstants,f)
+if okC and type(cs)=="table" then
+for _,k in pairs(cs) do
+if k=="ToolType" then
+out[#out+1]=f
+break
+end
+end
+end
+end
+end
+end
+end
+U.killInputDrivers=out
+return out
+end
+U.killDriveInput=function(x,y)
+local drivers=U.killGetInputDrivers()
+if #drivers==0 then
+return false
+end
+local input={UserInputType=Enum.UserInputType.Touch,UserInputState=Enum.UserInputState.Begin,KeyCode=Enum.KeyCode.Unknown,Position=Vector3.new(x,y,0),Delta=Vector3.zero}
+local sent=false
+for _,f in ipairs(drivers) do
+local ok=pcall(f,input,false)
+if ok then
+sent=true
+end
+end
+if sent then
+task.delay(0.05,function()
+pcall(function()
+input.UserInputState=Enum.UserInputState.End
+end)
+end)
+end
+return sent
 end
 U.runKillCommand=function(rawArgs)
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
@@ -12293,30 +12353,56 @@ local cam=workspace.CurrentCamera
 local x=nil
 local y=nil
 if cam and part then
-local viewportPoint,onScreen=cam:WorldToViewportPoint(part.Position)
-if onScreen and viewportPoint.Z>0 then
+local okView,viewportPoint,onScreen=pcall(function()
+return cam:WorldToViewportPoint(part.Position)
+end)
+if okView and onScreen and viewportPoint then
+local z=viewportPoint.Z
+if type(viewportPoint.X)=="number" and type(viewportPoint.Y)=="number" and (z==nil or z>0) then
 x=viewportPoint.X
 y=viewportPoint.Y
 end
 end
+end
 if not x or not y then
-local viewport=cam and cam.ViewportSize or Vector2.new(1920,1080)
+local viewport=nil
+local okSize,size=pcall(function()
+return cam and cam.ViewportSize or nil
+end)
+if okSize and size then
+viewport=size
+else
+viewport=Vector2.new(1920,1080)
+end
 x=viewport.X*0.5
 y=viewport.Y*0.5
 end
+local drove=false
+pcall(function()
+drove=U.killDriveInput(x,y)
+end)
 local ok,vim=pcall(function()
 return game:GetService("VirtualInputManager")
 end)
 if not ok or not vim then
-return false
+return drove
 end
 pcall(function()
-vim:SendMouseButtonEvent(x,y,0,true,game,0)
+if UserInputService.TouchEnabled and vim.SendTouchEvent then
+vim:SendTouchEvent(42,Enum.UserInputState.Begin.Value,x,y)
+task.delay(0.04,function()
+pcall(function()
+vim:SendTouchEvent(42,Enum.UserInputState.End.Value,x,y)
 end)
+end)
+else
+vim:SendMouseButtonEvent(x,y,0,true,game,0)
 task.delay(0.04,function()
 pcall(function()
 vim:SendMouseButtonEvent(x,y,0,false,game,0)
 end)
+end)
+end
 end)
 return true
 end
@@ -12552,10 +12638,14 @@ finish(true)
 end)
 if not ok then
 local wasActive=U.killToken==token and not stopped
-finish(false)
+finish(true)
 if wasActive then
 warn("[Asterion] kill failed:",err)
-U.notifyAction("Kill","Stopped: script error",false)
+local detail=tostring(err)
+if #detail>90 then
+detail=detail:sub(1,90)
+end
+U.notifyAction("Kill","Stopped: "..detail,false)
 end
 end
 end)
