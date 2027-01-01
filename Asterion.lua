@@ -6439,8 +6439,7 @@ myHumanoid.WalkSpeed=U.followWalkSpeed or 50
 myHumanoid.AutoRotate=false
 end)
 local connection=nil
-local lastGoal=nil
-local lastMoveAt=0
+local lastTime=os.clock()
 local function step()
 if U.followConnection ~=connection then
 return
@@ -6463,20 +6462,31 @@ pcall(function()
 humanoid.WalkSpeed=speed
 end)
 end
-local look=targetRoot.CFrame.LookVector
-if look.Magnitude>0.001 then
-local position=root.CFrame.Position
-root.CFrame=CFrame.lookAt(position,position+look) * CFrame.Angles(0, U.spinAngle or 0, 0)
-end
-local goal=(targetRoot.CFrame * CFrame.new(-2.5, 0, 4)).Position
 local now=os.clock()
-if not lastGoal or (goal-lastGoal).Magnitude > 0.5 or now-lastMoveAt >=0.5 then
-lastGoal=goal
-lastMoveAt=now
-pcall(function()
-humanoid:MoveTo(goal)
-end)
+local dt=now-lastTime
+lastTime=now
+if dt<0 then
+dt=0
+elseif dt>0.1 then
+dt=0.1
 end
+local look=targetRoot.CFrame.LookVector
+local flatLook=Vector3.new(look.X, 0, look.Z)
+if flatLook.Magnitude<0.001 then
+flatLook=Vector3.new(0, 0, -1)
+else
+flatLook=flatLook.Unit
+end
+local goal=targetRoot.CFrame.Position-flatLook*4
+local position=root.CFrame.Position
+local offset=goal-position
+local distance=offset.Magnitude
+if distance>0.001 and dt>0 then
+position=position+offset.Unit*math.min(distance, speed*dt)
+end
+root.CFrame=CFrame.lookAt(position, position+flatLook) * CFrame.Angles(0, U.spinAngle or 0, 0)
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
 end
 connection=RunService.Heartbeat:Connect(function()
 step()
