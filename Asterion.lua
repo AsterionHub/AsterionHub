@@ -750,8 +750,10 @@ U.standBaseCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
-{ "gkill <player>", "Float and shoot/click with your equipped item" },
+{ "gkill <player>", "Get behind target and shoot/click with your equipped item" },
+{ "sgkill <player>", "Stay in place and shoot/click the target with your equipped item" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
+{ "follow", "Walk behind the stand user at 50 walk speed" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed] [player]", "Float under the command user or a named player; lifts you if no target" },
@@ -826,9 +828,10 @@ local denseStandList=standCommandCount>22
 local ultraDenseStandList=standCommandCount>23
 local tightStandList=standCommandCount>26
 local packedStandList=standCommandCount>29
-local standRowStep=packedStandList and 12 or (tightStandList and 14 or (ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20))))
-local standDescOffset=packedStandList and 6 or (tightStandList and 7 or (ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12))))
-local standDescHeight=tightStandList and 6 or (denseStandList and 7 or (compactStandList and 8 or 9))
+local ultraPackedStandList=standCommandCount>32
+local standRowStep=ultraPackedStandList and 11 or (packedStandList and 12 or (tightStandList and 14 or (ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20)))))
+local standDescOffset=ultraPackedStandList and 6 or (packedStandList and 6 or (tightStandList and 7 or (ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12)))))
+local standDescHeight=ultraPackedStandList and 5 or (tightStandList and 6 or (denseStandList and 7 or (compactStandList and 8 or 9)))
 local standCommandHeight=denseStandList and 10 or (compactStandList and 11 or 12)
 local standCommandTextSize=compactStandList and 10 or 11
 local standDescTextSize=packedStandList and 6 or (tightStandList and 7 or (compactStandList and 8 or 9))
@@ -5133,6 +5136,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 if U.stopFling then
 U.stopFling()
 end
@@ -5172,6 +5178,9 @@ U.stopFloat()
 end
 if U.stopAnnoy then
 U.stopAnnoy()
+end
+if U.stopFollow then
+U.stopFollow()
 end
 if U.stopFling then
 U.stopFling()
@@ -5321,6 +5330,9 @@ U.stopFloat()
 end
 if U.stopAnnoy then
 U.stopAnnoy()
+end
+if U.stopFollow then
+U.stopFollow()
 end
 if U.stopOrbit then
 U.stopOrbit()
@@ -5500,6 +5512,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 U.setOrbitPanelOpen(false)
 U.orbitRoot=myRoot
 U.orbitHome=myRoot.CFrame
@@ -5591,6 +5606,9 @@ U.stopFloat()
 end
 if U.stopAnnoy then
 U.stopAnnoy()
+end
+if U.stopFollow then
+U.stopFollow()
 end
 U.setOrbitPanelOpen(false)
 U.standRoot=myRoot
@@ -5712,6 +5730,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 U.setOrbitPanelOpen(false)
 U.vanishRoot=myRoot
 U.vanishHome=myRoot.CFrame
@@ -5796,6 +5817,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 U.setOrbitPanelOpen(false)
 U.fvanishRoot=myRoot
 U.fvanishHome=myRoot.CFrame
@@ -5858,6 +5882,9 @@ end
 if U.annoyConnection and U.annoyResumeStand then
 wanted=true
 end
+if U.followConnection then
+wanted=true
+end
 return wanted, U.standBaseMode or "summon"
 end
 U.currentStandBaseState=currentStandBaseState
@@ -5913,6 +5940,9 @@ end
 stopFloat()
 if U.stopAnnoy then
 U.stopAnnoy()
+end
+if U.stopFollow then
+U.stopFollow()
 end
 U.floatResumeStand=resumeStand
 U.floatResumeMode=resumeMode
@@ -6223,6 +6253,9 @@ U.stopWGoto()
 end
 stopFloat()
 stopAnnoy()
+if U.stopFollow then
+U.stopFollow()
+end
 U.annoyResumeStand=resumeStand
 U.annoyResumeMode=resumeMode
 U.annoyExact=exact==true
@@ -6306,6 +6339,134 @@ step()
 return true
 end
 U.startAnnoy=startAnnoy
+U.followConnection=nil
+U.followRoot=nil
+U.followHumanoid=nil
+U.followSavedSpeed=nil
+U.followHome=nil
+U.followWasAnchored=false
+U.followTarget=nil
+U.followWalkSpeed=50
+local function stopFollow()
+if U.followConnection then
+U.followConnection:Disconnect()
+U.followConnection=nil
+end
+local humanoid=U.followHumanoid
+if humanoid then
+if humanoid.Parent then
+pcall(function()
+humanoid:Move(Vector3.zero, false)
+end)
+if U.followSavedSpeed ~=nil then
+pcall(function()
+humanoid.WalkSpeed=U.followSavedSpeed
+end)
+end
+end
+end
+if U.followRoot and U.followRoot.Parent then
+U.followRoot.Anchored=U.followWasAnchored
+if U.followHome then
+U.followRoot.CFrame=U.followHome
+end
+U.followRoot.AssemblyLinearVelocity=Vector3.zero
+U.followRoot.AssemblyAngularVelocity=Vector3.zero
+end
+U.followRoot=nil
+U.followHumanoid=nil
+U.followSavedSpeed=nil
+U.followHome=nil
+U.followWasAnchored=false
+U.followTarget=nil
+end
+U.stopFollow=stopFollow
+local function startFollow(target)
+if not target or target==player or target.Parent==nil then
+return false
+end
+if U.followConnection then
+return true
+end
+local myChar=player.Character
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+local myHumanoid=myChar and myChar:FindFirstChildOfClass("Humanoid")
+if not myRoot or not myHumanoid or myHumanoid.Health<=0 then
+return false
+end
+stopFling()
+stopOrbit()
+stopStand()
+stopVanish()
+stopFVanish()
+if U.stopWGoto then
+U.stopWGoto()
+end
+stopFloat()
+stopAnnoy()
+myChar=player.Character
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+myHumanoid=myChar and myChar:FindFirstChildOfClass("Humanoid")
+if not myRoot or not myHumanoid or myHumanoid.Health<=0 then
+return false
+end
+U.standBaseMode="follow"
+U.standModeWanted=true
+U.followRoot=myRoot
+U.followHumanoid=myHumanoid
+U.followSavedSpeed=myHumanoid.WalkSpeed
+U.followHome=myRoot.CFrame
+U.followWasAnchored=myRoot.Anchored
+U.followTarget=target
+myRoot.Anchored=false
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+myHumanoid.WalkSpeed=U.followWalkSpeed or 50
+end)
+local connection=nil
+local lastGoal=nil
+local lastMoveAt=0
+local function step()
+if U.followConnection ~=connection then
+return
+end
+local character=player.Character
+local root=character and character:FindFirstChild("HumanoidRootPart")
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+if not root or not humanoid or humanoid.Health<=0 or target.Parent==nil then
+stopFollow()
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+if not targetRoot then
+return
+end
+local speed=U.followWalkSpeed or 50
+if humanoid.WalkSpeed ~=speed then
+pcall(function()
+humanoid.WalkSpeed=speed
+end)
+end
+local goal=(targetRoot.CFrame * CFrame.new(-2.5, 0, 4)).Position
+local now=os.clock()
+if not lastGoal or (goal-lastGoal).Magnitude > 0.5 or now-lastMoveAt >=0.5 then
+lastGoal=goal
+lastMoveAt=now
+pcall(function()
+humanoid:MoveTo(goal)
+end)
+end
+end
+connection=RunService.Heartbeat:Connect(function()
+step()
+end)
+U.followConnection=connection
+step()
+return true
+end
+U.startFollow=startFollow
 U.buttonStand.MouseButton1Click:Connect(function()
 if U.standConnection then
 U.standModeWanted=false
@@ -7471,6 +7632,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 local root, humanoid=getCharacterParts()
 if not root or not humanoid or humanoid.Health <=0 then
 U.flyEnabled=true
@@ -7742,7 +7906,7 @@ U.speedBoostConn=nil
 end
 if humanoid then
 U.speedBoostConn=humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-if U.speedBoostEnabled and not U.wgotoActive and humanoid.Parent and humanoid.WalkSpeed ~=U.speedBoostValue then
+if U.speedBoostEnabled and not U.wgotoActive and not U.followConnection and humanoid.Parent and humanoid.WalkSpeed ~=U.speedBoostValue then
 humanoid.WalkSpeed=U.speedBoostValue
 end
 end)
@@ -7765,7 +7929,7 @@ bindSpeedBoostHumanoid(nil)
 end
 return
 end
-if U.wgotoActive then
+if U.wgotoActive or U.followConnection then
 return
 end
 if U.speedBoostEnabled then
@@ -10779,9 +10943,11 @@ U.chatHelpBody.Text=table.concat({
 p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
-p .. "gkill <player>  —  float above and shoot/click the target with your equipped item",
+p .. "gkill <player>  —  get behind the target and shoot/click with your equipped item",
+p .. "sgkill <player>  —  stay where the stand already is and shoot/click the target",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
+p .. "follow  —  walk behind the stand user at 50 walk speed",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
@@ -11181,6 +11347,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 stopFling()
 if spawnCFrame and not teleportMyCharacter(spawnCFrame) then
 U.notify("Wgoto", "Character not ready")
@@ -11418,6 +11587,9 @@ end
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+if U.stopFollow then
+U.stopFollow()
+end
 U.setOrbitPanelOpen(false)
 end
 U.resumeStandMode=function()
@@ -11427,6 +11599,10 @@ end
 local target=U.findStandPlayer()
 if not target then
 return false
+end
+if U.standBaseMode=="follow" then
+U.startFollow(target)
+return U.followConnection ~=nil
 end
 if U.standBaseMode=="fsummon" then
 startStand(target, true)
@@ -11484,7 +11660,7 @@ end
 if dt <=0 then
 return
 end
-if U.wgotoActive or U.flingActive or U.flingRoot ~=nil or U.orbitConnection ~=nil or U.floatConnection ~=nil then
+if U.wgotoActive or U.flingActive or U.flingRoot ~=nil or U.orbitConnection ~=nil or U.followConnection ~=nil or U.floatConnection ~=nil then
 return
 end
 local character=player.Character
@@ -11494,7 +11670,7 @@ return
 end
 local delta=dt * U.spinSpeed * math.pi * 2
 U.spinAngle=(U.spinAngle + delta) % (math.pi * 2)
-if U.standConnection==nil and U.vanishConnection==nil and U.fvanishConnection==nil then
+if U.standConnection==nil and U.vanishConnection==nil and U.fvanishConnection==nil and U.followConnection==nil then
 root.CFrame=root.CFrame * CFrame.Angles(0, delta, 0)
 end
 end)
@@ -11893,7 +12069,7 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
@@ -12871,8 +13047,12 @@ return sent
 end
 U.runKillCommand=function(rawArgs, options)
 local generic=type(options)=="table" and options.generic==true
-local tag=generic and "Gkill" or "Kill"
-local commandName=generic and "gkill" or "kill"
+local stationary=type(options)=="table" and options.stationary==true
+if stationary then
+generic=true
+end
+local tag=stationary and "Sgkill" or (generic and "Gkill" or "Kill")
+local commandName=stationary and "sgkill" or (generic and "gkill" or "kill")
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
 local rawLower=raw:lower()
 if U.killActive then
@@ -12918,12 +13098,16 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
 U.restoreStandBase(true,resumeMode)
 end
+end
+local stationaryCFrame=nil
+if stationary and myRoot then
+stationaryCFrame=myRoot.CFrame
 end
 U.stopAllStandTasks()
 myChar=player.Character
@@ -12947,6 +13131,11 @@ if focused then
 pcall(function()
 focused:ReleaseFocus()
 end)
+end
+if stationaryCFrame and myRoot then
+myRoot.CFrame=stationaryCFrame
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
 end
 local guns=generic and U.gkillTools() or U.killGunTools()
 local token={}
@@ -13025,6 +13214,17 @@ local ok,root=pcall(currentTarget)
 return ok and root~=nil
 end
 local function placeStand(targetRootPart)
+if stationary then
+myRoot.CFrame=homeCFrame
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
+return
+end
 local cframe
 if mode=="gun" then
 if generic then
@@ -13543,6 +13743,9 @@ end
 U.runGkillCommand=function(rawArgs)
 return U.runKillCommand(rawArgs,{generic=true})
 end
+U.runSgkillCommand=function(rawArgs)
+return U.runKillCommand(rawArgs,{generic=true,stationary=true})
+end
 U.arrestStandoff=3
 U.arrestActive=false
 U.arrestToken=nil
@@ -13719,7 +13922,7 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
@@ -14164,7 +14367,7 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
@@ -15110,7 +15313,7 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
@@ -15657,7 +15860,7 @@ local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
 end
-if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
 return
 end
 if U.restoreStandBase then
@@ -15926,6 +16129,8 @@ elseif command=="kill" then
 U.runKillCommand(args or "")
 elseif command=="gkill" then
 U.runGkillCommand(args or "")
+elseif command=="sgkill" then
+U.runSgkillCommand(args or "")
 elseif command=="arrest" then
 U.runArrestCommand(args or "")
 elseif command=="taze" then
@@ -15957,6 +16162,18 @@ if U.standConnection then
 U.notify("FSummon", "On")
 else
 U.notify("FSummon", "Could not summon")
+end
+elseif command=="follow" then
+local target=ownerTarget()
+if not target then
+U.notify("Follow", "Stand user not in server")
+return
+end
+U.startFollow(target)
+if U.followConnection then
+U.notify("Follow", "On")
+else
+U.notify("Follow", "Could not follow")
 end
 elseif command=="unprotect" then
 U.runProtectCommand("off")
@@ -16266,6 +16483,7 @@ end
 U.standOwnerOnlyCommands={
 summon=true,
 fsummon=true,
+follow=true,
 vanish=true,
 fvanish=true,
 fix=true,
@@ -17067,14 +17285,10 @@ U.runSkyCommand=function(args)
 		U.notify("Sky","Character not ready")
 		return
 	end
-	local resumeStand=U.standModeWanted==true
-	if U.floatConnection and U.floatResumeStand then
-		resumeStand=true
+	local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+	if U.currentStandBaseState then
+		resumeStand,resumeMode=U.currentStandBaseState()
 	end
-	if U.annoyConnection and U.annoyResumeStand then
-		resumeStand=true
-	end
-	local resumeMode=U.standBaseMode or "summon"
 	local homeCFrame=myRoot.CFrame
 	local savedAnchored=targetRoot.Anchored
 	U.stopAllStandTasks()
