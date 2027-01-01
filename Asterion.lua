@@ -765,17 +765,22 @@ if U.inPrisonGame then
 table.insert(U.standCommandDefs, { "armory", "Gather the free guns from the prison armory" })
 table.insert(U.standCommandDefs, { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" })
 table.insert(U.standCommandDefs, { "taze <player>", "Shoot a target with the stand's Taser (Guards)" })
+table.insert(U.standCommandDefs, { "team <name>", "Switch team, then re-summon or re-vanish" })
+table.insert(U.standCommandDefs, { "heal", "Grab food from the cafeteria and eat it" })
 end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
 table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
 table.insert(U.standCommandDefs, { "help", "Show command help" })
 U.standCommandLabels={}
-local compactStandList=#U.standCommandDefs>20
-local standRowStep=compactStandList and 18 or 20
-local standDescOffset=compactStandList and 10 or 12
-local standDescHeight=compactStandList and 8 or 9
-local standCommandHeight=compactStandList and 11 or 12
+local standCommandCount=#U.standCommandDefs
+local compactStandList=standCommandCount>20
+local denseStandList=standCommandCount>22
+local ultraDenseStandList=standCommandCount>23
+local standRowStep=ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20))
+local standDescOffset=ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12))
+local standDescHeight=denseStandList and 7 or (compactStandList and 8 or 9)
+local standCommandHeight=denseStandList and 10 or (compactStandList and 11 or 12)
 local standCommandTextSize=compactStandList and 10 or 11
 local standDescTextSize=compactStandList and 8 or 9
 for index, entry in ipairs(U.standCommandDefs) do
@@ -10504,7 +10509,7 @@ U.chatHelpFrame=Instance.new("Frame")
 U.chatHelpFrame.Name="ChatHelpFrame"
 U.chatHelpFrame.AnchorPoint=Vector2.new(0.5, 0.5)
 U.chatHelpFrame.Position=UDim2.fromScale(0.5, 0.5)
-U.chatHelpFrame.Size=UDim2.fromOffset(360, 560)
+U.chatHelpFrame.Size=UDim2.fromOffset(380, 640)
 U.chatHelpFrame.BackgroundColor3=U.PANEL
 U.chatHelpFrame.BackgroundTransparency=0.04
 U.chatHelpFrame.BorderSizePixel=0
@@ -10574,6 +10579,8 @@ if U.inPrisonGame then
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather the free guns from the prison armory"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "team <name>  —  switch team and re-summon or re-vanish"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "heal  —  grab food from the cafeteria and eat it"
 end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
@@ -11041,6 +11048,15 @@ end
 return nil
 end
 U.stopAllStandTasks=function()
+if U.passiveReloadCancel then
+U.passiveReloadCancel()
+end
+if U.healStop then
+U.healStop(true)
+end
+if U.teamStop then
+U.teamStop(false)
+end
 if U.arrestStop then
 U.arrestStop(false)
 end
@@ -11272,7 +11288,7 @@ U.armoryToolNameFrom=function(inst)
 if not inst then
 return nil
 end
-local attributeNames={"ToolName","WeaponName","GunName"}
+local attributeNames={"ToolName","WeaponName","GunName","FoodName","MealName","ItemName"}
 local function fromObject(object)
 if not object then
 return nil
@@ -12035,6 +12051,307 @@ empty=loc<=0
 end
 end
 return empty,reloading,known
+end
+U.passiveReloadEnabled=U.inPrisonGame
+U.passiveReloadInterval=0.4
+U.passiveReloadBusy=false
+U.passiveReloadGeneration=0
+U.passiveReloadRetry={}
+U.passiveReloadIsGun=function(tool)
+if not tool then
+return false
+end
+local okTool,isTool=pcall(function()
+return tool:IsA("Tool")
+end)
+if not okTool or not isTool then
+return false
+end
+local toolType=nil
+pcall(function()
+toolType=tool:GetAttribute("ToolType")
+end)
+if toolType=="Gun" then
+return true
+end
+return U.killIsGun and U.killIsGun(tool) or false
+end
+U.passiveReloadState=function(tool)
+if not tool then
+return false,false,false
+end
+local empty,reloading,known=U.killGunAmmoState(tool)
+local session=false
+pcall(function()
+local value=tonumber(tool:GetAttribute("Local_ReloadSession"))
+session=value~=nil and value>0
+end)
+return empty,reloading or session,known
+end
+U.passiveReloadCanReload=function(tool)
+if not tool then
+return false
+end
+local behavior=nil
+local stored=nil
+pcall(function()
+behavior=tool:GetAttribute("Behavior")
+stored=tonumber(tool:GetAttribute("StoredAmmo"))
+end)
+if behavior=="Sniper" and stored~=nil and stored<=0 then
+return false
+end
+return true
+end
+U.passiveReloadTasksActive=function()
+if U.killActive or U.tazeActive or U.arrestActive or U.armoryActive or U.teamActive or U.healActive or U.saveActive or U.skyActive or U.wgotoActive or U.flyEnabled or U.selfFlingActive or U.flingActive then
+return true
+end
+if U.flingRoot~=nil or U.orbitConnection~=nil or U.floatConnection~=nil or U.saveTargetRoot~=nil or U.flingCleanup~=nil then
+return true
+end
+return false
+end
+U.passiveReloadSendR=function()
+local focused=false
+pcall(function()
+focused=UserInputService:GetFocusedTextBox()~=nil
+end)
+if focused then
+return false
+end
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if not okVim or not vim or vim.SendKeyEvent==nil then
+return false
+end
+local pressed=pcall(function()
+vim:SendKeyEvent(true,Enum.KeyCode.R,false,game)
+end)
+if not pressed then
+return false
+end
+task.wait(0.05)
+pcall(function()
+vim:SendKeyEvent(false,Enum.KeyCode.R,false,game)
+end)
+return true
+end
+U.passiveReloadGunList=function()
+local tools={}
+local seen={}
+local function add(container)
+if not container then
+return
+end
+local ok,children=pcall(function()
+return container:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return
+end
+for _,child in ipairs(children) do
+if not seen[child] and U.passiveReloadIsGun(child) then
+seen[child]=true
+tools[#tools+1]=child
+end
+end
+end
+add(player.Character)
+local okBackpack,backpack=pcall(function()
+return player:FindFirstChildOfClass("Backpack")
+end)
+if okBackpack then
+add(backpack)
+end
+return tools
+end
+U.passiveReloadCancel=function()
+U.passiveReloadGeneration=(U.passiveReloadGeneration or 0)+1
+end
+U.passiveReloadWait=function(gen,seconds)
+local deadline=os.clock()+seconds
+while os.clock()<deadline do
+if U.passiveReloadGeneration~=gen then
+return false
+end
+task.wait(0.05)
+end
+return U.passiveReloadGeneration==gen
+end
+U.passiveReloadBackpackGun=function(character,target,original,gen)
+if not target or target.Parent==nil or not character or player.Character~=character then
+return
+end
+local humanoid=character:FindFirstChildOfClass("Humanoid")
+if not humanoid or humanoid.Health<=0 then
+return
+end
+if target.Parent~=character then
+pcall(function()
+humanoid:UnequipTools()
+end)
+task.wait(0.04)
+if U.passiveReloadGeneration~=gen then
+return
+end
+pcall(function()
+humanoid:EquipTool(target)
+end)
+local waitUntil=os.clock()+0.9
+while target.Parent~=character and os.clock()<waitUntil do
+if U.passiveReloadGeneration~=gen or player.Character~=character then
+return
+end
+task.wait(0.03)
+end
+if target.Parent~=character then
+return
+end
+end
+local equipTime=0.2
+pcall(function()
+local value=tonumber(target:GetAttribute("EquipTime"))
+if value then
+equipTime=math.clamp(value,0.05,0.6)
+end
+end)
+if not U.passiveReloadWait(gen,equipTime) then
+return
+end
+local empty,reloading,known=U.passiveReloadState(target)
+if not reloading and (not known or empty) and U.passiveReloadCanReload(target) then
+U.passiveReloadRetry[target]=os.clock()+2.2
+U.passiveReloadSendR()
+end
+local reloadWait=3.5
+pcall(function()
+local value=tonumber(target:GetAttribute("ReloadTime"))
+if value then
+reloadWait=math.clamp(value,0.6,5)
+end
+end)
+local waitUntil=os.clock()+reloadWait+0.8
+local sawReloading=false
+while os.clock()<waitUntil do
+if U.passiveReloadGeneration~=gen then
+return
+end
+if player.Character~=character or target.Parent==nil then
+return
+end
+local e,r,k=U.passiveReloadState(target)
+if r then
+sawReloading=true
+end
+if k and not e and not r then
+break
+end
+if sawReloading and not r then
+break
+end
+task.wait(0.08)
+end
+if U.passiveReloadGeneration~=gen or player.Character~=character or target.Parent~=character then
+return
+end
+local hum=character:FindFirstChildOfClass("Humanoid")
+if not hum or hum.Health<=0 then
+return
+end
+if original and original.Parent and original~=target and (original.Parent==character or original.Parent==player:FindFirstChildOfClass("Backpack")) then
+pcall(function()
+hum:EquipTool(original)
+end)
+else
+local equipped=U.equippedTool and U.equippedTool() or nil
+if equipped==target then
+pcall(function()
+hum:UnequipTools()
+end)
+end
+end
+end
+U.passiveReloadTick=function()
+if U.passiveReloadBusy then
+return false
+end
+local character=player.Character
+if not character or character.Parent==nil then
+return false
+end
+local humanoid=character:FindFirstChildOfClass("Humanoid")
+if not humanoid or humanoid.Health<=0 then
+return false
+end
+local now=os.clock()
+local retry=U.passiveReloadRetry
+local retryCount=0
+for _ in pairs(retry) do
+retryCount=retryCount+1
+if retryCount>64 then
+U.passiveReloadRetry={}
+retry=U.passiveReloadRetry
+break
+end
+end
+local function canTry(tool)
+local at=retry[tool]
+return at==nil or now>=at
+end
+local tools=U.passiveReloadGunList()
+local equipped=nil
+if U.equippedTool then
+equipped=U.equippedTool()
+end
+if equipped and U.passiveReloadIsGun(equipped) then
+local empty,reloading,known=U.passiveReloadState(equipped)
+if reloading then
+return false
+end
+if known and empty and U.passiveReloadCanReload(equipped) and canTry(equipped) then
+U.passiveReloadRetry[equipped]=now+2.2
+U.passiveReloadSendR()
+return true
+end
+end
+if U.passiveReloadTasksActive() then
+return false
+end
+local target=nil
+for _,tool in ipairs(tools) do
+if tool~=equipped and tool.Parent then
+local empty,reloading,known=U.passiveReloadState(tool)
+if known and empty and not reloading and U.passiveReloadCanReload(tool) and canTry(tool) then
+target=tool
+break
+end
+end
+end
+if not target then
+return false
+end
+local gen=U.passiveReloadGeneration
+U.passiveReloadBusy=true
+local ok=pcall(function()
+U.passiveReloadBackpackGun(character,target,equipped,gen)
+end)
+U.passiveReloadBusy=false
+if not ok then
+U.passiveReloadRetry[target]=os.clock()+3
+end
+return true
+end
+if U.passiveReloadEnabled then
+task.spawn(function()
+while U.passiveReloadEnabled do
+task.wait(U.passiveReloadInterval)
+if U.inPrisonGame then
+pcall(U.passiveReloadTick)
+end
+end
+end)
 end
 U.killInputDrivers=nil
 U.killInputDriversAt=0
@@ -13694,6 +14011,1095 @@ end
 end
 end)
 end
+U.healActive=false
+U.healToken=nil
+U.healStop=nil
+U.healMeals={"Breakfast","Lunch","Dinner"}
+U.healSnacks={"Chips","Chocolate","Soda"}
+U.healSnackSet={Chips=true,Chocolate=true,Soda=true}
+U.healNormalizeFood=function(raw)
+if type(raw)~="string" then
+return nil
+end
+local value=raw:lower()
+for _,meal in ipairs(U.healMeals) do
+if value:find(meal:lower(),1,true) then
+return meal
+end
+end
+for _,snack in ipairs(U.healSnacks) do
+if value:find(snack:lower(),1,true) then
+return snack
+end
+end
+return nil
+end
+U.healFoodInfo=function(tool)
+if not tool then
+return nil,false,99
+end
+local okTool,isTool=pcall(function()
+return tool:IsA("Tool")
+end)
+if not okTool or not isTool then
+return nil,false,99
+end
+local rawName=nil
+pcall(function()
+rawName=tool.Name
+end)
+local name=U.healNormalizeFood(rawName)
+local toolType=nil
+pcall(function()
+toolType=tool:GetAttribute("ToolType")
+end)
+local isSnack=(name and U.healSnackSet[name]==true) or toolType=="Snack"
+if not name and isSnack then
+name=type(rawName)=="string" and rawName or nil
+end
+if not name or name=="" then
+return nil,false,99
+end
+local rank=9
+if isSnack then
+rank=10
+else
+for index,meal in ipairs(U.healMeals) do
+if name==meal then
+rank=index
+break
+end
+end
+end
+return name,isSnack,rank
+end
+U.healOwnedFood=function()
+local best=nil
+local bestName=nil
+local bestSnack=false
+local bestRank=99
+local function scan(container)
+if not container then
+return
+end
+local ok,children=pcall(function()
+return container:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return
+end
+for _,child in ipairs(children) do
+local name,isSnack,rank=U.healFoodInfo(child)
+if name and rank<bestRank then
+best=child
+bestName=name
+bestSnack=isSnack
+bestRank=rank
+end
+end
+end
+scan(player.Character)
+local okBackpack,backpack=pcall(function()
+return player:FindFirstChildOfClass("Backpack")
+end)
+if okBackpack then
+scan(backpack)
+end
+return best,bestName,bestSnack
+end
+U.healNameFrom=function(inst)
+if not inst then
+return nil
+end
+if U.armoryToolNameFrom then
+local raw=U.armoryToolNameFrom(inst)
+local normalized=U.healNormalizeFood(raw)
+if normalized then
+return normalized
+end
+end
+local attributeNames={"FoodName","MealName","SnackName","ItemName","ToolName"}
+local function fromObject(object)
+if not object then
+return nil
+end
+local okName,rawName=pcall(function()
+return object.Name
+end)
+if okName then
+local normalized=U.healNormalizeFood(rawName)
+if normalized then
+return normalized
+end
+end
+for _,attribute in ipairs(attributeNames) do
+local okAttr,value=pcall(function()
+return object:GetAttribute(attribute)
+end)
+if okAttr then
+local normalized=U.healNormalizeFood(value)
+if normalized then
+return normalized
+end
+end
+local okChild,child=pcall(function()
+return object:FindFirstChild(attribute)
+end)
+if okChild and child then
+local okValue,childValue=pcall(function()
+return child.Value
+end)
+if okValue then
+local normalized=U.healNormalizeFood(childValue)
+if normalized then
+return normalized
+end
+end
+end
+end
+return nil
+end
+local normalized=fromObject(inst)
+if normalized then
+return normalized
+end
+local current=inst.Parent
+local depth=0
+while current and current~=workspace and depth<4 do
+normalized=fromObject(current)
+if normalized then
+return normalized
+end
+current=current.Parent
+depth=depth+1
+end
+local okDescendants,descendants=pcall(function()
+return inst:GetDescendants()
+end)
+if okDescendants and type(descendants)=="table" then
+local checked=0
+for _,descendant in ipairs(descendants) do
+checked=checked+1
+normalized=fromObject(descendant)
+if normalized then
+return normalized
+end
+if checked>=100 then
+break
+end
+end
+end
+return nil
+end
+U.healFindWorldCandidates=function()
+local out={}
+local seen={}
+local touchGivers={}
+local function distanceTo(part)
+local distance=0
+pcall(function()
+local character=player.Character
+local root=character and character:FindFirstChild("HumanoidRootPart")
+if root and part and part.Position then
+local difference=part.Position-root.Position
+distance=difference.Magnitude
+end
+end)
+return distance
+end
+local function add(kind,name,part,object)
+if not name or not part then
+return
+end
+local okParent,parent=pcall(function()
+return part.Parent
+end)
+if not okParent or parent==nil or seen[part] then
+return
+end
+seen[part]=true
+local isSnack=U.healSnackSet[name]==true
+local rank=10
+if not isSnack then
+for index,meal in ipairs(U.healMeals) do
+if name==meal then
+rank=index
+break
+end
+end
+end
+out[#out+1]={kind=kind,name=name,isSnack=isSnack,rank=rank,part=part,object=object or part,distance=distanceTo(part)}
+end
+local objects=nil
+local okObjects,allObjects=pcall(function()
+return workspace:GetDescendants()
+end)
+if okObjects and type(allObjects)=="table" then
+objects=allObjects
+end
+if objects then
+local scanned=0
+for _,object in ipairs(objects) do
+scanned=scanned+1
+if scanned>25000 then
+break
+end
+local okName,objectName=pcall(function()
+return object.Name
+end)
+if okName and objectName=="TouchGiver" then
+touchGivers[#touchGivers+1]=object
+end
+local okTool,isTool=pcall(function()
+return object:IsA("Tool")
+end)
+if okTool and isTool then
+local ownTool=false
+pcall(function()
+ownTool=player.Character~=nil and object:IsDescendantOf(player.Character)
+end)
+if not ownTool then
+local name=U.healNormalizeFood(objectName)
+if name then
+local okHandle,part=pcall(function()
+return object:FindFirstChild("Handle") or object:FindFirstChildWhichIsA("BasePart",true)
+end)
+if okHandle and part then
+add("loose",name,part,object)
+end
+end
+end
+end
+end
+end
+if U.armoryResolveGiver then
+for _,object in ipairs(touchGivers) do
+local okGiver,giver=pcall(U.armoryResolveGiver,object)
+if okGiver and giver and giver.part then
+local name=U.healNameFrom(giver.model) or U.healNameFrom(giver.part) or U.healNameFrom(object)
+if name then
+add("modern",name,giver.part,giver.model or giver.part)
+end
+end
+end
+end
+local prisonItems=nil
+pcall(function()
+prisonItems=workspace:FindFirstChild("Prison_ITEMS")
+end)
+local legacyGiver=prisonItems and prisonItems:FindFirstChild("giver")
+if legacyGiver then
+local okChildren,children=pcall(function()
+return legacyGiver:GetChildren()
+end)
+if okChildren and type(children)=="table" then
+for _,item in ipairs(children) do
+local itemName=nil
+pcall(function()
+itemName=item.Name
+end)
+local name=U.healNormalizeFood(itemName)
+if name then
+local okPickup,pickup=pcall(function()
+return item:FindFirstChild("ITEMPICKUP",true) or item:FindFirstChildWhichIsA("BasePart",true)
+end)
+if okPickup and pickup then
+add("legacy",name,pickup,item)
+end
+end
+end
+end
+end
+table.sort(out,function(a,b)
+if a.rank~=b.rank then
+return a.rank<b.rank
+end
+if a.distance~=b.distance then
+return a.distance<b.distance
+end
+return a.kind<b.kind
+end)
+return out
+end
+U.healClickFood=function()
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if okVim and vim and vim.SendMouseButtonEvent then
+local x=800
+local y=500
+pcall(function()
+local camera=workspace.CurrentCamera
+local viewport=camera and camera.ViewportSize
+if viewport then
+x=viewport.X*0.78
+y=viewport.Y*0.55
+end
+end)
+local sent=pcall(function()
+vim:SendMouseButtonEvent(x,y,0,true,game,0)
+end)
+if sent then
+task.wait(0.05)
+pcall(function()
+vim:SendMouseButtonEvent(x,y,0,false,game,0)
+end)
+return true
+end
+end
+if type(mouse1click)=="function" then
+return pcall(mouse1click)
+end
+return false
+end
+U.healFireEatRemote=function(food,isSnack)
+local replicated=game:GetService("ReplicatedStorage")
+local remotes=replicated and replicated:FindFirstChild("Remotes")
+local remote=nil
+if isSnack then
+local snackFolder=remotes and remotes:FindFirstChild("Snack")
+remote=snackFolder and snackFolder:FindFirstChild("SnackEaten")
+else
+remote=remotes and remotes:FindFirstChild("EatFood")
+if not remote then
+local okRemote,candidate=pcall(function()
+return replicated:FindFirstChild("EatFood")
+end)
+if okRemote then
+remote=candidate
+end
+end
+end
+if not remote then
+return false
+end
+local fired=pcall(function()
+remote:FireServer()
+end)
+if not fired and isSnack then
+fired=pcall(function()
+remote:FireServer(food)
+end)
+end
+return fired
+end
+U.runHealCommand=function()
+if not U.inPrisonGame then
+U.notifyAction("Heal","Only available in Prison Life",false)
+return
+end
+if U.healActive then
+U.notifyAction("Heal","Already healing",false)
+return
+end
+local character=player.Character
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+local root=character and character:FindFirstChild("HumanoidRootPart")
+if not character or not humanoid or not root or humanoid.Health<=0 then
+U.notifyAction("Heal","Character not ready",false)
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
+U.stopAllStandTasks()
+character=player.Character
+humanoid=character and character:FindFirstChildOfClass("Humanoid")
+root=character and character:FindFirstChild("HumanoidRootPart")
+if not character or not humanoid or not root or humanoid.Health<=0 then
+U.notifyAction("Heal","Character not ready",false)
+restorePreviousStand()
+return
+end
+local originalTool=nil
+for _,child in ipairs(character:GetChildren()) do
+if child:IsA("Tool") then
+originalTool=child
+break
+end
+end
+local homeCFrame=root.CFrame
+local token={}
+local stopped=false
+local stopFunction=nil
+local function currentCharacter()
+return U.healToken==token and player.Character==character and root.Parent~=nil and humanoid.Parent~=nil and humanoid.Health>0
+end
+local function restoreTool()
+if player.Character~=character then
+return
+end
+local hum=character:FindFirstChildOfClass("Humanoid")
+if not hum or hum.Health<=0 then
+return
+end
+local backpack=nil
+pcall(function()
+backpack=player:FindFirstChildOfClass("Backpack")
+end)
+if originalTool and originalTool.Parent and (originalTool.Parent==character or originalTool.Parent==backpack) then
+pcall(function()
+hum:EquipTool(originalTool)
+end)
+return
+end
+local equipped=U.equippedTool and U.equippedTool() or nil
+if equipped and U.healFoodInfo(equipped) then
+pcall(function()
+hum:UnequipTools()
+end)
+end
+end
+local function restoreHome()
+if player.Character~=character or root.Parent==nil then
+return
+end
+pcall(function()
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+root.CFrame=homeCFrame
+end)
+if humanoid.Parent then
+pcall(function()
+humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+end)
+end
+end
+local function finish(restore)
+if stopped then
+return
+end
+stopped=true
+if restore then
+restoreTool()
+restoreHome()
+end
+if U.healToken==token then
+U.healActive=false
+U.healToken=nil
+end
+if U.healStop==stopFunction then
+U.healStop=nil
+end
+end
+stopFunction=function(restore)
+finish(restore~=false)
+end
+U.healActive=true
+U.healToken=token
+U.healStop=stopFunction
+U.notifyAction("Heal","Looking for food",true)
+task.spawn(function()
+local ok,err=pcall(function()
+local replicatedStorage=game:GetService("ReplicatedStorage")
+local remotesFolder=replicatedStorage:FindFirstChild("Remotes")
+local giverPressed=remotesFolder and remotesFolder:FindFirstChild("GiverPressed")
+local interactWithItem=remotesFolder and remotesFolder:FindFirstChild("InteractWithItem")
+local legacyRemoteRoot=workspace:FindFirstChild("Remote")
+local itemHandler=legacyRemoteRoot and legacyRemoteRoot:FindFirstChild("ItemHandler")
+if not itemHandler and legacyRemoteRoot and (legacyRemoteRoot:IsA("RemoteFunction") or legacyRemoteRoot:IsA("RemoteEvent")) then
+itemHandler=legacyRemoteRoot
+end
+if not itemHandler then
+itemHandler=workspace:FindFirstChild("ItemHandler")
+end
+local legacyRemote=interactWithItem or itemHandler
+local function waitActive(seconds)
+local deadline=os.clock()+seconds
+while os.clock()<deadline do
+if stopped or U.healToken~=token then
+return false
+end
+if not currentCharacter() then
+return false
+end
+local remaining=deadline-os.clock()
+task.wait(math.min(0.08,remaining))
+end
+return not stopped and U.healToken==token and currentCharacter()
+end
+local function callRemote(remote,argument,preferFire)
+if not remote then
+return false
+end
+if preferFire then
+local okFire=pcall(function()
+remote:FireServer(argument)
+end)
+if okFire then
+return true
+end
+return pcall(function()
+remote:InvokeServer(argument)
+end)
+end
+local okInvoke=pcall(function()
+remote:InvokeServer(argument)
+end)
+if okInvoke then
+return true
+end
+return pcall(function()
+remote:FireServer(argument)
+end)
+end
+local function touch(part)
+if type(firetouchinterest)~="function" or not part or part.Parent==nil or root.Parent==nil then
+return
+end
+pcall(firetouchinterest,root,part,0)
+pcall(firetouchinterest,part,root,0)
+task.wait(0.05)
+pcall(firetouchinterest,root,part,1)
+pcall(firetouchinterest,part,root,1)
+end
+local function moveTo(part)
+if not currentCharacter() or not part or part.Parent==nil then
+return false
+end
+pcall(function()
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+root.CFrame=part.CFrame+Vector3.new(0,3,2)
+end)
+pcall(function()
+humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+end)
+return true
+end
+local function waitForFood(seconds)
+local deadline=os.clock()+seconds
+while os.clock()<deadline do
+if stopped or U.healToken~=token then
+return nil,nil,false
+end
+if not currentCharacter() then
+return nil,nil,false
+end
+local food,foodName,isSnack=U.healOwnedFood()
+if food then
+return food,foodName,isSnack
+end
+task.wait(0.06)
+end
+return U.healOwnedFood()
+end
+local function fireMain(candidate)
+if candidate.kind=="modern" and giverPressed then
+callRemote(giverPressed,candidate.object or candidate.part,true)
+elseif legacyRemote then
+callRemote(legacyRemote,candidate.part,false)
+elseif giverPressed then
+callRemote(giverPressed,candidate.object or candidate.part,true)
+end
+touch(candidate.part)
+end
+local function fireFallback(candidate)
+if candidate.kind=="modern" and legacyRemote then
+callRemote(legacyRemote,candidate.part,false)
+elseif candidate.kind~="modern" and giverPressed then
+callRemote(giverPressed,candidate.object or candidate.part,true)
+elseif legacyRemote then
+callRemote(legacyRemote,candidate.part,false)
+end
+touch(candidate.part)
+end
+local food,foodName,isSnack=U.healOwnedFood()
+if not food then
+local candidates=U.healFindWorldCandidates()
+if #candidates==0 then
+local wasActive=not stopped and U.healToken==token
+finish(true)
+if wasActive then
+U.notifyAction("Heal","No food found",false)
+restorePreviousStand()
+end
+return
+end
+U.notifyAction("Heal","Grabbing food",true)
+local limit=math.min(#candidates,6)
+for index=1,limit do
+if stopped or U.healToken~=token or not currentCharacter() then
+break
+end
+local candidate=candidates[index]
+if candidate and candidate.part and candidate.part.Parent then
+moveTo(candidate.part)
+fireMain(candidate)
+food,foodName,isSnack=waitForFood(0.45)
+if not food and not stopped and U.healToken==token and currentCharacter() then
+fireFallback(candidate)
+food,foodName,isSnack=waitForFood(0.55)
+end
+if food then
+break
+end
+end
+end
+end
+if stopped or U.healToken~=token then
+return
+end
+if not food then
+if not currentCharacter() then
+local wasActive=not stopped and U.healToken==token
+finish(false)
+if wasActive then
+U.notifyAction("Heal","Stopped: character changed",false)
+end
+return
+end
+finish(true)
+U.notifyAction("Heal","Could not grab food",false)
+restorePreviousStand()
+return
+end
+if not foodName then
+foodName,isSnack=U.healFoodInfo(food)
+foodName=foodName or "food"
+end
+if not currentCharacter() then
+local wasActive=not stopped and U.healToken==token
+finish(false)
+if wasActive then
+U.notifyAction("Heal","Stopped: character changed",false)
+end
+return
+end
+if food.Parent~=character then
+pcall(function()
+humanoid:UnequipTools()
+end)
+if not waitActive(0.06) then
+return
+end
+pcall(function()
+humanoid:EquipTool(food)
+end)
+local equipDeadline=os.clock()+0.9
+while food.Parent~=character and os.clock()<equipDeadline do
+if stopped or U.healToken~=token then
+return
+end
+if not currentCharacter() then
+break
+end
+task.wait(0.03)
+end
+if food.Parent~=character then
+local wasActive=not stopped and U.healToken==token
+if not currentCharacter() then
+finish(false)
+if wasActive then
+U.notifyAction("Heal","Stopped: character changed",false)
+end
+return
+end
+finish(true)
+U.notifyAction("Heal","Could not equip food",false)
+restorePreviousStand()
+return
+end
+end
+local equipTime=0.2
+pcall(function()
+local value=tonumber(food:GetAttribute("EquipTime"))
+if value then
+equipTime=math.clamp(value,0.05,0.6)
+end
+end)
+if not waitActive(equipTime) then
+return
+end
+if not currentCharacter() then
+local wasActive=not stopped and U.healToken==token
+finish(false)
+if wasActive then
+U.notifyAction("Heal","Stopped: character changed",false)
+end
+return
+end
+local startHealth=humanoid.Health
+local eaten=0
+local attempts=0
+local noChange=0
+local cooldown=isSnack and 4.15 or 3.2
+while not stopped and U.healToken==token and currentCharacter() and attempts<8 do
+local quantityBefore=nil
+pcall(function()
+quantityBefore=tonumber(food:GetAttribute("Quantity"))
+end)
+if quantityBefore~=nil and quantityBefore<=0 then
+break
+end
+local healthBefore=humanoid.Health
+attempts=attempts+1
+U.healClickFood()
+if not waitActive(0.55) then
+break
+end
+if not currentCharacter() then
+break
+end
+local healthAfter=humanoid.Health
+local quantityAfter=nil
+pcall(function()
+quantityAfter=tonumber(food:GetAttribute("Quantity"))
+end)
+local consumed=healthAfter>healthBefore or (quantityBefore~=nil and quantityAfter~=nil and quantityAfter<quantityBefore) or food.Parent==nil
+if not consumed then
+U.healFireEatRemote(food,isSnack)
+if not waitActive(0.55) then
+break
+end
+if not currentCharacter() then
+break
+end
+healthAfter=humanoid.Health
+pcall(function()
+quantityAfter=tonumber(food:GetAttribute("Quantity"))
+end)
+consumed=healthAfter>healthBefore or (quantityBefore~=nil and quantityAfter~=nil and quantityAfter<quantityBefore) or food.Parent==nil
+end
+if consumed then
+eaten=eaten+1
+noChange=0
+if healthAfter>=humanoid.MaxHealth then
+break
+end
+if food.Parent==nil then
+break
+end
+if quantityAfter~=nil and quantityAfter<=0 then
+break
+end
+if not waitActive(cooldown) then
+break
+end
+else
+noChange=noChange+1
+if noChange>=2 then
+break
+end
+if not waitActive(math.max(cooldown,1)) then
+break
+end
+end
+end
+if not currentCharacter() then
+local wasActive=not stopped and U.healToken==token
+finish(false)
+if wasActive then
+U.notifyAction("Heal","Stopped: character changed",false)
+end
+return
+end
+local resultHealth=humanoid.Health
+local gained=math.max(0,resultHealth-startHealth)
+local wasActive=not stopped and U.healToken==token
+finish(true)
+if not wasActive then
+return
+end
+if eaten>0 then
+local summary
+if gained>0 then
+summary="Healed +"..tostring(math.floor(gained+0.5)).." ("..foodName..")"
+else
+summary="Ate "..foodName
+end
+U.notifyAction("Heal",summary,true)
+else
+U.notifyAction("Heal","Could not eat "..foodName,false)
+end
+restorePreviousStand()
+end)
+if not ok then
+local wasActive=U.healToken==token and not stopped
+finish(true)
+if wasActive then
+warn("[Asterion] heal failed:",err)
+local detail=tostring(err)
+if #detail>90 then
+detail=detail:sub(1,90)
+end
+U.notifyAction("Heal","Stopped: "..detail,false)
+restorePreviousStand()
+end
+end
+end)
+end
+U.teamActive=false
+U.teamToken=nil
+U.teamStop=nil
+U.teamAliases={
+guard="Guards",guards="Guards",cop="Guards",cops="Guards",officer="Guards",officers="Guards",police="Guards",
+inmate="Inmates",inmates="Inmates",prisoner="Inmates",prisoners="Inmates",
+criminal="Criminals",criminals="Criminals",crim="Criminals",hostile="Criminals",
+neutral="Neutral",none="Neutral",
+}
+U.teamFindRemote=function()
+local replicated=game:GetService("ReplicatedStorage")
+local remotes=replicated and replicated:FindFirstChild("Remotes")
+local remote=remotes and remotes:FindFirstChild("RequestTeamChange")
+if remote then
+return remote,"modern"
+end
+local legacy=workspace and workspace:FindFirstChild("Remote")
+remote=legacy and legacy:FindFirstChild("TeamEvent")
+if remote then
+return remote,"legacy"
+end
+remote=workspace and workspace:FindFirstChild("TeamEvent")
+if remote then
+return remote,"legacy"
+end
+return nil,nil
+end
+U.teamResolve=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+return nil,"Usage: team <Guards|Inmates>"
+end
+local wanted=U.teamAliases[raw:lower()] or raw
+local found=nil
+pcall(function()
+local teams=game:GetService("Teams")
+if not teams then
+return
+end
+local team=teams:FindFirstChild(wanted)
+if not team then
+local ok,list=pcall(function()
+return teams:GetTeams()
+end)
+if ok and type(list)=="table" then
+for _,candidate in ipairs(list) do
+if candidate.Name:lower()==wanted:lower() or candidate.Name:lower()==raw:lower() then
+team=candidate
+break
+end
+end
+end
+end
+found=team
+end)
+if not found then
+return nil,"Unknown team: "..raw
+end
+return found
+end
+U.teamCharacterReady=function(char)
+if not char or char.Parent==nil then
+return false
+end
+local root=char:FindFirstChild("HumanoidRootPart")
+if not root then
+return false
+end
+local humanoid=char:FindFirstChildOfClass("Humanoid")
+if not humanoid then
+return false
+end
+local health=tonumber(humanoid.Health)
+return health~=nil and health>0
+end
+U.runTeamCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+U.notify("Team","Usage: team <Guards|Inmates>")
+return
+end
+if not U.inPrisonGame then
+U.notify("Team","Only available in Prison Life")
+return
+end
+local team,err=U.teamResolve(raw)
+if not team then
+U.notify("Team",err)
+return
+end
+local currentTeam=nil
+pcall(function()
+currentTeam=player.Team
+end)
+if currentTeam and currentTeam.Name==team.Name then
+U.notifyAction("Team","Already on "..team.Name,true)
+return
+end
+local remote,remoteMode=U.teamFindRemote()
+if not remote then
+U.notifyAction("Team","Team remote not found",false)
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
+U.stopAllStandTasks()
+local token={}
+local stopped=false
+local stopFunction=nil
+local function finish(restoreMode)
+if stopped then
+return
+end
+stopped=true
+if U.teamToken==token then
+U.teamActive=false
+U.teamToken=nil
+end
+if U.teamStop==stopFunction then
+U.teamStop=nil
+end
+if restoreMode then
+restorePreviousStand()
+end
+end
+stopFunction=function(restoreMode)
+finish(restoreMode~=false)
+end
+U.teamStop=stopFunction
+U.teamActive=true
+U.teamToken=token
+local oldChar=player.Character
+local invokeDone=false
+local invokeOk=false
+local invokeResult=nil
+local invokeError=nil
+U.notifyAction("Team","Switching to "..team.Name,true)
+task.spawn(function()
+local ok,err=pcall(function()
+task.spawn(function()
+local invoked,result=pcall(function()
+if remoteMode=="modern" then
+return remote:InvokeServer(team,1)
+end
+local color=nil
+pcall(function()
+color=team.TeamColor
+end)
+remote:FireServer(color)
+return true
+end)
+invokeDone=true
+invokeOk=invoked
+if invoked then
+invokeResult=result
+else
+invokeError=result
+end
+end)
+local deadline=os.clock()+8
+local teamChanged=false
+local teamChangedAt=nil
+local characterReady=false
+while not stopped and U.teamToken==token and os.clock()<deadline do
+local nowTeam=nil
+pcall(function()
+nowTeam=player.Team
+end)
+if nowTeam and nowTeam.Name==team.Name and not teamChanged then
+teamChanged=true
+teamChangedAt=os.clock()
+end
+local char=player.Character
+if teamChanged and char and U.teamCharacterReady(char) then
+if char~=oldChar then
+characterReady=true
+break
+end
+if (oldChar==nil or char==oldChar) and os.clock()-teamChangedAt>=0.75 then
+characterReady=true
+break
+end
+end
+if invokeDone and invokeOk and invokeResult==false and not teamChanged then
+break
+end
+if invokeDone and not invokeOk and not teamChanged then
+break
+end
+task.wait(0.05)
+end
+if stopped or U.teamToken~=token then
+return
+end
+if not teamChanged then
+local reason="Team change timed out"
+if invokeDone and not invokeOk then
+local detail=tostring(invokeError or "unknown")
+if #detail>80 then
+detail=detail:sub(1,80)
+end
+reason="Team change error: "..detail
+elseif invokeDone and invokeOk and invokeResult==false then
+reason="Team change denied"
+end
+finish(true)
+U.notifyAction("Team",reason,false)
+return
+end
+if not characterReady then
+local settleDeadline=os.clock()+2.5
+while not stopped and U.teamToken==token and os.clock()<settleDeadline do
+local char=player.Character
+if char and char~=oldChar and U.teamCharacterReady(char) then
+characterReady=true
+break
+end
+task.wait(0.05)
+end
+end
+if stopped or U.teamToken~=token then
+return
+end
+task.wait(0.2)
+if stopped or U.teamToken~=token then
+return
+end
+finish(true)
+U.notifyAction("Team","Now on "..team.Name,true)
+end)
+if not ok then
+local wasActive=U.teamToken==token and not stopped
+finish(true)
+if wasActive then
+warn("[Asterion] team failed:",err)
+local detail=tostring(err)
+if #detail>90 then
+detail=detail:sub(1,90)
+end
+U.notifyAction("Team","Stopped: "..detail,false)
+end
+end
+end)
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -13707,6 +15113,10 @@ elseif command=="arrest" then
 U.runArrestCommand(args or "")
 elseif command=="taze" then
 U.runTazeCommand(args or "")
+elseif command=="team" then
+U.runTeamCommand(args or "")
+elseif command=="heal" then
+U.runHealCommand()
 elseif command=="summon" then
 local target=U.findStandPlayer()
 if not target then
