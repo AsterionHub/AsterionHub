@@ -764,6 +764,7 @@ U.standCommandDefs={
 if U.inPrisonGame then
 table.insert(U.standCommandDefs, { "armory", "Gather the free guns from the prison armory" })
 table.insert(U.standCommandDefs, { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" })
+table.insert(U.standCommandDefs, { "taze <player>", "Shoot a target with the stand's Taser (Guards)" })
 end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
@@ -771,15 +772,18 @@ table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefi
 table.insert(U.standCommandDefs, { "help", "Show command help" })
 U.standCommandLabels={}
 local compactStandList=#U.standCommandDefs>20
-local standRowStep=compactStandList and 19 or 20
-local standDescOffset=compactStandList and 11 or 12
+local standRowStep=compactStandList and 18 or 20
+local standDescOffset=compactStandList and 10 or 12
 local standDescHeight=compactStandList and 8 or 9
+local standCommandHeight=compactStandList and 11 or 12
+local standCommandTextSize=compactStandList and 10 or 11
+local standDescTextSize=compactStandList and 8 or 9
 for index, entry in ipairs(U.standCommandDefs) do
 local rowY=34 + (index - 1) * standRowStep
-local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 12), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 11, U.TITLE_TEXT)
+local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
-local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, 9, U.KNOB_OFF)
+local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
 end
 U.refreshStandUI=function()
@@ -10569,6 +10573,7 @@ p .. "prefix set <char>  —  change the chat prefix",
 if U.inPrisonGame then
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather the free guns from the prison armory"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)"
 end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
@@ -11038,6 +11043,9 @@ end
 U.stopAllStandTasks=function()
 if U.arrestStop then
 U.arrestStop(false)
+end
+if U.tazeStop then
+U.tazeStop(false)
 end
 if U.killStop then
 U.killStop(false)
@@ -12082,7 +12090,7 @@ end
 U.killInputDrivers=out
 return out
 end
-U.killDriveInput=function(x,y)
+U.killDriveInput=function(x,y,hold)
 local drivers=U.killGetInputDrivers()
 if #drivers==0 then
 return false
@@ -12096,7 +12104,7 @@ sent=true
 end
 end
 if sent then
-task.delay(0.04,function()
+task.delay(hold or 0.04,function()
 pcall(function()
 input.UserInputState=Enum.UserInputState.End
 end)
@@ -13014,6 +13022,678 @@ end
 end
 end)
 end
+U.tazeHoverHeight=6
+U.tazeHold=0.35
+U.tazeReloadWait=4
+U.tazeActive=false
+U.tazeToken=nil
+U.tazeStop=nil
+U.tazeIsTaser=function(tool)
+if not tool then
+return false
+end
+local okTool,isTool=pcall(function()
+return tool:IsA("Tool")
+end)
+if not okTool or not isTool then
+return false
+end
+local name=""
+pcall(function()
+name=tostring(tool.Name)
+end)
+local lower=name:lower()
+if lower:find("taser",1,true) or lower:find("stun",1,true) then
+return true
+end
+local behavior=nil
+pcall(function()
+behavior=tool:GetAttribute("Behavior")
+end)
+if behavior=="Taser" then
+return true
+end
+local toolType=nil
+pcall(function()
+toolType=tool:GetAttribute("ToolType")
+end)
+return toolType=="Taser"
+end
+U.tazeFindTool=function()
+local found=nil
+local function scan(container)
+if found or not container then
+return
+end
+local ok,children=pcall(function()
+return container:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return
+end
+for _,tool in ipairs(children) do
+if U.tazeIsTaser(tool) then
+found=tool
+return
+end
+end
+end
+scan(player.Character)
+local okBackpack,backpack=pcall(function()
+return player:FindFirstChildOfClass("Backpack")
+end)
+if okBackpack then
+scan(backpack)
+end
+return found
+end
+U.runTazeCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+U.notify("Taze","Usage: taze <player>")
+return
+end
+if not U.inPrisonGame then
+U.notify("Taze","Only available in Prison Life")
+return
+end
+local myTeam=nil
+pcall(function()
+myTeam=player.Team
+end)
+if not myTeam or myTeam.Name~="Guards" then
+U.notify("Taze","Only Guards can taze")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Taze","No player matching "..raw)
+return
+end
+local targetTeam=nil
+pcall(function()
+targetTeam=target.Team
+end)
+if targetTeam and targetTeam.Name=="Guards" then
+U.notify("Taze","Cannot taze a Guard")
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+U.notify("Taze","Target not ready")
+return
+end
+local myChar=player.Character
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+U.notify("Taze","Character not ready")
+return
+end
+if not U.tazeFindTool() then
+U.notify("Taze","No Taser in inventory")
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
+U.stopAllStandTasks()
+myChar=player.Character
+myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+restorePreviousStand()
+U.notify("Taze","Character not ready")
+return
+end
+targetChar=target.Character
+targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not target or not target.Parent or not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+restorePreviousStand()
+U.notify("Taze","Target not ready")
+return
+end
+local tool=U.tazeFindTool()
+if not tool then
+restorePreviousStand()
+U.notify("Taze","No Taser in inventory")
+return
+end
+local focused=UserInputService:GetFocusedTextBox()
+if focused then
+pcall(function()
+focused:ReleaseFocus()
+end)
+end
+local wasTased=false
+local wasStand=false
+local wasWalk=16
+pcall(function()
+local attrs=targetChar:GetAttributes()
+if type(attrs)=="table" then
+wasTased=attrs.Tased==true
+end
+end)
+pcall(function()
+wasStand=targetHum.PlatformStand==true
+end)
+pcall(function()
+local speed=tonumber(targetHum.WalkSpeed)
+if speed then
+wasWalk=speed
+end
+end)
+local token={}
+local stopped=false
+local connection=nil
+local homeCFrame=myRoot.CFrame
+local savedAnchored=myRoot.Anchored
+local savedAutoRotate=myHum.AutoRotate
+local originalTool=nil
+for _,child in ipairs(myChar:GetChildren()) do
+if child:IsA("Tool") then
+originalTool=child
+break
+end
+end
+local camera=workspace.CurrentCamera
+local savedCameraType=nil
+local savedMouseBehavior=nil
+if camera then
+savedCameraType=camera.CameraType
+savedMouseBehavior=UserInputService.MouseBehavior
+pcall(function()
+camera.CameraType=Enum.CameraType.Scriptable
+end)
+pcall(function()
+UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
+end)
+end
+local aimBindName="AsterionTazeAim_"..tostring({})
+local aimBound=false
+local finish
+local stopFunction
+local function tazedNow()
+if stopped or U.tazeToken~=token then
+return false
+end
+local landed=false
+pcall(function()
+local attrs=targetChar:GetAttributes()
+if type(attrs)=="table" and attrs.Tased==true and not wasTased then
+landed=true
+end
+end)
+pcall(function()
+local attrs=targetHum:GetAttributes()
+if type(attrs)=="table" and attrs.Tased==true and not wasTased then
+landed=true
+end
+end)
+pcall(function()
+if targetHum.PlatformStand==true and not wasStand then
+landed=true
+end
+end)
+pcall(function()
+local speed=tonumber(targetHum.WalkSpeed)
+if speed and speed<=0.5 and wasWalk>0.5 then
+landed=true
+end
+end)
+return landed
+end
+local function currentTarget()
+if stopped or U.tazeToken~=token then
+return nil
+end
+if player.Character~=myChar or myRoot.Parent==nil or myHum.Parent==nil or myHum.Health<=0 then
+return nil
+end
+if target.Parent==nil or target.Character~=targetChar then
+return nil
+end
+local hum=targetChar:FindFirstChildOfClass("Humanoid")
+local root=targetChar:FindFirstChild("HumanoidRootPart")
+if not hum or not root or hum.Health<=0 then
+return nil
+end
+local dead=false
+pcall(function()
+dead=hum:GetState()==Enum.HumanoidStateType.Dead
+end)
+if dead then
+return nil
+end
+local part=U.killTargetPart(targetChar)
+if not part then
+return nil
+end
+return root,part,hum
+end
+local function placeStand(targetRootPart)
+if not targetRootPart then
+return
+end
+myRoot.CFrame=CFrame.new(targetRootPart.Position+Vector3.new(0,U.tazeHoverHeight,0))
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
+end
+local function aimAt(part)
+local cam=workspace.CurrentCamera or camera
+if not cam or not part then
+return false
+end
+camera=cam
+pcall(function()
+if cam.CameraType~=Enum.CameraType.Scriptable then
+cam.CameraType=Enum.CameraType.Scriptable
+end
+end)
+local camPos=myRoot.Position+Vector3.new(0,1.5,3)
+cam.CFrame=CFrame.lookAt(camPos,part.Position)
+pcall(function()
+UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
+end)
+return true
+end
+local function shootPoint(part)
+local cam=workspace.CurrentCamera or camera
+local viewport=Vector2.new(1920,1080)
+if cam then
+pcall(function()
+viewport=cam.ViewportSize or viewport
+end)
+end
+if cam and part then
+local ok,sp,on=pcall(function()
+return cam:WorldToViewportPoint(part.Position)
+end)
+if ok and sp and on and tonumber(sp.Z) and sp.Z>0 then
+local x=math.clamp(sp.X,0,viewport.X)
+local y=math.clamp(sp.Y,0,viewport.Y)
+return x,y
+end
+end
+return viewport.X*0.5,viewport.Y*0.5
+end
+local function pressKey(keyCode,hold)
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if not okVim or not vim then
+return false
+end
+local pressed=pcall(function()
+vim:SendKeyEvent(true,keyCode,false,game)
+end)
+task.wait(hold or 0.05)
+pcall(function()
+vim:SendKeyEvent(false,keyCode,false,game)
+end)
+return pressed
+end
+local function equipTaser(taser)
+if taser.Parent==myChar then
+return true
+end
+pcall(function()
+myHum:UnequipTools()
+end)
+task.wait(0.05)
+pcall(function()
+myHum:EquipTool(taser)
+end)
+local waitUntil=os.clock()+0.8
+while not stopped and U.tazeToken==token and os.clock()<waitUntil and taser.Parent~=myChar do
+task.wait(0.03)
+end
+if taser.Parent~=myChar then
+return false
+end
+local equipTime=0.18
+pcall(function()
+local value=tonumber(taser:GetAttribute("EquipTime"))
+if value then
+equipTime=math.clamp(value,0.05,0.5)
+end
+end)
+task.wait(equipTime)
+return true
+end
+local function reloadTaser(taser)
+local isReloading=false
+pcall(function()
+isReloading=taser:GetAttribute("IsReloading")==true
+end)
+if isReloading then
+return true
+end
+pressKey(Enum.KeyCode.R,0.05)
+local deadline=os.clock()+U.tazeReloadWait
+while not stopped and U.tazeToken==token and os.clock()<deadline do
+task.wait(0.08)
+local empty,reloading,known=U.killGunAmmoState(taser)
+if not known then
+task.wait(0.25)
+return true
+end
+if not reloading and not empty then
+return true
+end
+end
+local empty,reloading,known=U.killGunAmmoState(taser)
+return not known or (not empty and not reloading)
+end
+local function fireTaser(taser,part)
+local x,y=shootPoint(part)
+local driven=U.killDriveInput(x,y,U.tazeHold)
+if not driven then
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if okVim and vim then
+local touch=false
+pcall(function()
+touch=UserInputService.TouchEnabled==true and vim.SendTouchEvent~=nil
+end)
+if touch then
+pcall(function()
+vim:SendTouchEvent(42,Enum.UserInputState.Begin.Value,x,y)
+end)
+task.delay(U.tazeHold,function()
+pcall(function()
+vim:SendTouchEvent(42,Enum.UserInputState.End.Value,x,y)
+end)
+end)
+else
+pcall(function()
+vim:SendMouseButtonEvent(x,y,0,true,game,0)
+end)
+task.delay(U.tazeHold,function()
+pcall(function()
+vim:SendMouseButtonEvent(x,y,0,false,game,0)
+end)
+end)
+end
+end
+end
+pcall(function()
+taser:Activate()
+end)
+return true
+end
+finish=function(restoreMode)
+if stopped then
+return
+end
+stopped=true
+if connection then
+pcall(function()
+connection:Disconnect()
+end)
+connection=nil
+end
+if aimBound then
+pcall(function()
+RunService:UnbindFromRenderStep(aimBindName)
+end)
+aimBound=false
+end
+local currentChar=player.Character
+if currentChar==myChar and currentChar.Parent then
+local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
+local currentHum=currentChar:FindFirstChildOfClass("Humanoid")
+if currentRoot then
+pcall(function()
+currentRoot.Anchored=savedAnchored
+currentRoot.CFrame=homeCFrame
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+end
+if currentHum then
+pcall(function()
+currentHum.AutoRotate=savedAutoRotate
+end)
+if originalTool and originalTool.Parent and originalTool:IsDescendantOf(player) then
+pcall(function()
+currentHum:EquipTool(originalTool)
+end)
+else
+pcall(function()
+currentHum:UnequipTools()
+end)
+end
+end
+end
+if savedCameraType~=nil and camera then
+pcall(function()
+camera.CameraType=savedCameraType
+end)
+end
+if savedMouseBehavior~=nil then
+pcall(function()
+UserInputService.MouseBehavior=savedMouseBehavior
+end)
+end
+if U.tazeToken==token then
+U.tazeActive=false
+U.tazeToken=nil
+end
+if U.tazeStop==stopFunction then
+U.tazeStop=nil
+end
+if restoreMode then
+restorePreviousStand()
+end
+end
+stopFunction=function(restoreMode)
+finish(restoreMode~=false)
+end
+U.tazeStop=stopFunction
+U.tazeActive=true
+U.tazeToken=token
+pcall(function()
+myRoot.Anchored=false
+myHum.AutoRotate=false
+end)
+pcall(function()
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+pcall(placeStand,targetRoot)
+pcall(aimAt,U.killTargetPart(targetChar) or targetRoot)
+connection=RunService.Heartbeat:Connect(function()
+if stopped or U.tazeToken~=token then
+return
+end
+pcall(function()
+local ok,root,part=pcall(currentTarget)
+if not ok or not root or not part then
+return
+end
+placeStand(root)
+aimAt(part)
+end)
+end)
+local bound=pcall(function()
+RunService:BindToRenderStep(aimBindName,Enum.RenderPriority.Camera.Value+1,function()
+if stopped or U.tazeToken~=token then
+return
+end
+pcall(function()
+local ok,root,part=pcall(currentTarget)
+if not ok or not root or not part then
+return
+end
+placeStand(root)
+aimAt(part)
+end)
+end)
+end)
+if bound then
+aimBound=true
+end
+U.notifyAction("Taze",target.DisplayName,true)
+task.spawn(function()
+local ok,err=pcall(function()
+local settleUntil=os.clock()+0.25
+while not stopped and U.tazeToken==token and os.clock()<settleUntil do
+task.wait(0.03)
+local root,part=currentTarget()
+if root and part then
+pcall(placeStand,root)
+pcall(aimAt,part)
+end
+end
+if stopped or U.tazeToken~=token then
+return
+end
+local fired=false
+local landed=false
+local lostReason=nil
+for attempt=1,2 do
+if stopped or U.tazeToken~=token then
+return
+end
+local root,part=currentTarget()
+if not root or not part then
+lostReason="Target lost"
+break
+end
+if tazedNow() then
+landed=true
+break
+end
+local okEquip,equipped=pcall(equipTaser,tool)
+if not okEquip or not equipped then
+lostReason="Could not equip Taser"
+break
+end
+local empty,reloading,known=U.killGunAmmoState(tool)
+if reloading then
+local waitUntil=os.clock()+U.tazeReloadWait
+while not stopped and U.tazeToken==token and os.clock()<waitUntil do
+task.wait(0.08)
+local emptyNow,reloadingNow,_=U.killGunAmmoState(tool)
+if not reloadingNow then
+empty=emptyNow
+break
+end
+end
+end
+if empty and known then
+if not pcall(reloadTaser,tool) then
+lostReason="Taser reload failed"
+break
+end
+end
+if stopped or U.tazeToken~=token then
+return
+end
+local okTarget,rootNow,partNow=pcall(currentTarget)
+if not okTarget or not rootNow or not partNow then
+lostReason="Target lost"
+break
+end
+pcall(placeStand,rootNow)
+pcall(aimAt,partNow)
+task.wait(0.1)
+local okFire=pcall(fireTaser,tool,partNow)
+if not okFire then
+lostReason="Taser input failed"
+break
+end
+fired=true
+local waitUntil=os.clock()+1.2
+while not stopped and U.tazeToken==token and os.clock()<waitUntil do
+task.wait(0.08)
+if tazedNow() then
+landed=true
+break
+end
+local okAlive,aliveRoot=pcall(currentTarget)
+if not okAlive or not aliveRoot then
+break
+end
+end
+if landed then
+break
+end
+if stopped or U.tazeToken~=token then
+return
+end
+if attempt<2 then
+local stillAlive=false
+pcall(function()
+local aliveRoot=currentTarget()
+stillAlive=aliveRoot~=nil
+end)
+if not stillAlive then
+break
+end
+local emptyNow,reloadingNow,knownNow=U.killGunAmmoState(tool)
+if knownNow and not emptyNow and not reloadingNow then
+else
+if not pcall(reloadTaser,tool) then
+break
+end
+end
+end
+end
+if stopped or U.tazeToken~=token then
+return
+end
+if not landed then
+task.wait(0.15)
+landed=tazedNow()
+end
+if landed then
+U.notifyAction("Taze",target.DisplayName.." tased",true)
+elseif fired then
+U.notifyAction("Taze","Taser fired at "..target.DisplayName,true)
+elseif lostReason then
+U.notifyAction("Taze",lostReason,false)
+else
+U.notifyAction("Taze","Could not taze "..target.DisplayName,false)
+end
+finish(true)
+end)
+if not ok then
+local wasActive=U.tazeToken==token and not stopped
+finish(true)
+if wasActive then
+warn("[Asterion] taze failed:",err)
+local detail=tostring(err)
+if #detail>90 then
+detail=detail:sub(1,90)
+end
+U.notifyAction("Taze","Stopped: "..detail,false)
+end
+end
+end)
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -13025,6 +13705,8 @@ elseif command=="kill" then
 U.runKillCommand(args or "")
 elseif command=="arrest" then
 U.runArrestCommand(args or "")
+elseif command=="taze" then
+U.runTazeCommand(args or "")
 elseif command=="summon" then
 local target=U.findStandPlayer()
 if not target then
