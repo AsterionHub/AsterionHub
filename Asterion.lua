@@ -754,6 +754,8 @@ U.standBaseCommandDefs={
 { "gkill <player>", "Get behind target and shoot/click with your equipped item" },
 { "sgkill <player>", "Stay in place and shoot/click the target with your equipped item" },
 { "shoot <player>", "Shoot a player once with the currently equipped weapon" },
+{ "carry <player>", "Walk to the target, press G on them, and resume your previous state" },
+{ "drop", "Press G to drop whoever the stand is carrying" },
 { "unkill", "Stop any active kill, gkill, or sgkill" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "follow", "Walk behind the stand user at 50 walk speed" },
@@ -6354,6 +6356,7 @@ U.followWasAnchored=false
 U.followTarget=nil
 U.followSavedAutoRotate=nil
 U.followWalkSpeed=50
+U.followLeftOffset=2.5
 local function stopFollow()
 if U.followConnection then
 U.followConnection:Disconnect()
@@ -6479,7 +6482,8 @@ flatLook=Vector3.new(0, 0, -1)
 else
 flatLook=flatLook.Unit
 end
-local goal=targetRoot.CFrame.Position-flatLook*4
+local left=Vector3.new(flatLook.Z,0,-flatLook.X)
+local goal=targetRoot.CFrame.Position-flatLook*4+left*(U.followLeftOffset or 2.5)
 local position=root.CFrame.Position
 local offset=goal-position
 local distance=offset.Magnitude
@@ -10978,6 +10982,8 @@ p .. "fling <player>  —  fling a player (name or display name)",
 p .. "gkill <player>  —  get behind the target and shoot/click with your equipped item",
 p .. "sgkill <player>  —  stay where the stand already is and shoot/click the target",
 p .. "shoot <player>  —  shoot a player once with the currently equipped weapon",
+p .. "carry <player>  —  walk to a player, press G on them, and resume your previous state",
+p .. "drop  —  press G to drop whoever the stand is carrying",
 p .. "unkill  —  stop any active kill, gkill, or sgkill",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
@@ -11590,6 +11596,9 @@ U.arrestStop(false)
 end
 if U.tazeStop then
 U.tazeStop(false)
+end
+if U.carryStop then
+U.carryStop(false)
 end
 if U.killStop then
 U.killStop(false)
@@ -12488,7 +12497,7 @@ U.killMode=nil
 U.killGunBurstHold=0.1
 U.gkillBurstHold=0.012
 U.gkillBehindDistance=4
-U.gkillWalkSpeed=500
+U.gkillWalkSpeed=75
 U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
@@ -13415,7 +13424,8 @@ flatLook=Vector3.new(0,0,-1)
 else
 flatLook=flatLook.Unit
 end
-local goal=ownerRoot.CFrame.Position-flatLook*4
+local left=Vector3.new(flatLook.Z,0,-flatLook.X)
+local goal=ownerRoot.CFrame.Position-flatLook*4+left*(U.followLeftOffset or 2.5)
 local position=myRoot.CFrame.Position
 local offset=goal-position
 local distance=offset.Magnitude
@@ -14158,22 +14168,82 @@ local savedCameraCFrame=camera and camera.CFrame
 local savedMouseBehavior=UserInputService.MouseBehavior
 local savedRootCFrame=myRoot.CFrame
 local hold=0.02
+local startLook=savedRootCFrame and savedRootCFrame.LookVector or Vector3.new(0,0,-1)
+local startDir=Vector3.new(startLook.X,0,startLook.Z)
+if startDir.Magnitude<0.001 then
+startDir=Vector3.new(0,0,-1)
+else
+startDir=startDir.Unit
+end
+local function targetDirection(p)
+local rootPos=myRoot.CFrame.Position
+local dir=Vector3.new(p.Position.X-rootPos.X,0,p.Position.Z-rootPos.Z)
+if dir.Magnitude<0.001 then
+return nil
+end
+return dir.Unit
+end
+local function applyFacing(dir)
+if not dir then
+return
+end
+local rootPos=myRoot.CFrame.Position
+local okFace,face=pcall(CFrame.lookAt,rootPos,rootPos+dir)
+if not okFace or not face then
+return
+end
+if myChar.PivotTo then
+pcall(function()
+myChar:PivotTo(face)
+end)
+end
+myRoot.CFrame=face
+end
+local function aimCamera(p)
+if not camera or not p then
+return
+end
+local okAim,cf=pcall(CFrame.lookAt,camera.CFrame.Position,p.Position)
+if okAim and cf then
+camera.CFrame=cf
+end
+end
 if camera then
-local desired=CFrame.lookAt(camera.CFrame.Position,part.Position)
 pcall(function()
 UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
 end)
-camera.CFrame=desired
-local rootPos=myRoot.CFrame.Position
-local dx=part.Position.X-rootPos.X
-local dz=part.Position.Z-rootPos.Z
-if dx*dx+dz*dz>0.000001 then
-local okFace,face=pcall(CFrame.lookAt,rootPos,Vector3.new(part.Position.X,rootPos.Y,part.Position.Z))
-if okFace and face then
-myRoot.CFrame=face
+aimCamera(part)
+end
+local targetDir=targetDirection(part)
+if targetDir then
+local turnTime=U.shootTurnTime or 0.18
+local turnStart=os.clock()
+while true do
+local currentPart=U.killTargetPart(targetChar) or part
+local dir=targetDirection(currentPart) or targetDir
+local alpha=math.clamp((os.clock()-turnStart)/turnTime,0,1)
+local mix=Vector3.new(startDir.X*(1-alpha)+dir.X*alpha,0,startDir.Z*(1-alpha)+dir.Z*alpha)
+if mix.Magnitude<0.001 then
+mix=dir
+else
+mix=mix.Unit
+end
+if camera then
+aimCamera(currentPart)
+end
+applyFacing(mix)
+if alpha>=1 then
+targetDir=dir
+break
+end
+task.wait(0.02)
 end
 end
+part=U.killTargetPart(targetChar) or part
+if camera then
+aimCamera(part)
 end
+applyFacing(targetDir or targetDirection(part))
 local x,y=1920*0.5,1080*0.5
 if camera then
 local viewport=Vector2.new(1920,1080)
@@ -14196,19 +14266,334 @@ end
 local okShot=pcall(triggerbotClick,x,y,tool,hold)
 task.wait(hold)
 pcall(triggerbotRelease,x,y)
+local lookUntil=os.clock()+(U.shootLookHold or 0.35)
+while os.clock()<lookUntil do
+local livePart=nil
+if target.Parent and target.Character==targetChar then
+local okPart,lp=pcall(U.killTargetPart,targetChar)
+if okPart and lp then
+livePart=lp
+end
+end
+if livePart then
+local dir=targetDirection(livePart)
+if dir then
+targetDir=dir
+end
+if camera then
+aimCamera(livePart)
+end
+end
+if targetDir then
+applyFacing(targetDir)
+end
+local remaining=lookUntil-os.clock()
+if remaining<=0 then
+break
+end
+task.wait(math.min(0.03,remaining))
+end
+if targetDir then
+applyFacing(targetDir)
+end
 if camera and savedCameraCFrame then
 camera.CFrame=savedCameraCFrame
 end
 pcall(function()
 UserInputService.MouseBehavior=savedMouseBehavior
 end)
-if savedRootCFrame then
-myRoot.CFrame=savedRootCFrame
-end
 if okShot then
 U.notify("Shoot",target.DisplayName)
 else
 U.notify("Shoot","Could not shoot")
+end
+end
+U.carryWalkSpeed=75
+U.carryReachDistance=1.2
+U.carrySettle=0.12
+U.carryWait=1.2
+U.carryKeyHold=0.05
+U.carryTimeout=20
+U.carryActive=false
+U.carryToken=nil
+U.carryStop=nil
+U.pressGKey=function(hold)
+hold=hold or U.carryKeyHold or 0.05
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if okVim and vim then
+local okDown=pcall(function()
+vim:SendKeyEvent(true,Enum.KeyCode.G,false,game)
+end)
+if okDown then
+task.wait(hold)
+pcall(function()
+vim:SendKeyEvent(false,Enum.KeyCode.G,false,game)
+end)
+return true
+end
+end
+if type(keypress)=="function" then
+local ok=pcall(keypress,Enum.KeyCode.G,hold)
+if ok then
+return true
+end
+end
+if type(keytap)=="function" then
+local ok=pcall(keytap,Enum.KeyCode.G)
+if ok then
+return true
+end
+end
+return false
+end
+U.runCarryCommand=function(rawArgs, actor)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+local rawLower=raw:lower()
+if raw=="" or rawLower=="off" or rawLower=="stop" then
+U.notify("Carry","Usage: carry <player>")
+return
+end
+if U.carryActive then
+U.notify("Carry","Already carrying")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target or target==player or target.Parent==nil then
+U.notify("Carry","No player matching "..raw)
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+U.notify("Carry","Target not ready")
+return
+end
+local myChar=player.Character
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+U.notify("Carry","Character not ready")
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local restoreTarget=actor or U.standTarget
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode,restoreTarget)
+end
+end
+U.stopAllStandTasks()
+myChar=player.Character
+myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+restorePreviousStand()
+U.notify("Carry","Character not ready")
+return
+end
+target=U.matchPlayerQuery(raw)
+targetChar=target and target.Character
+targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not target or target==player or target.Parent==nil or not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+restorePreviousStand()
+U.notify("Carry","Target not ready")
+return
+end
+local token={}
+local stopped=false
+local savedAnchored=myRoot.Anchored
+local savedAutoRotate=myHum.AutoRotate
+local savedWalkSpeed=myHum.WalkSpeed
+local function pressCarryKey()
+return U.pressGKey(U.carryKeyHold or 0.05)
+end
+local finish
+local stopFunction
+finish=function(restoreMode)
+if stopped then
+return
+end
+stopped=true
+if U.carryToken==token then
+U.carryActive=false
+U.carryToken=nil
+end
+if U.carryStop==stopFunction then
+U.carryStop=nil
+end
+local currentChar=player.Character
+if currentChar==myChar and currentChar.Parent then
+local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
+local currentHum=currentChar:FindFirstChildOfClass("Humanoid")
+if currentRoot then
+pcall(function()
+currentRoot.Anchored=savedAnchored
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+end
+if currentHum then
+pcall(function()
+currentHum.AutoRotate=savedAutoRotate
+currentHum.WalkSpeed=savedWalkSpeed
+end)
+end
+end
+if restoreMode then
+restorePreviousStand()
+end
+end
+stopFunction=function(restoreMode)
+finish(restoreMode~=false)
+end
+U.carryActive=true
+U.carryToken=token
+U.carryStop=stopFunction
+U.notifyAction("Carry",target.DisplayName,true)
+task.spawn(function()
+local ok,err=pcall(function()
+local lastTime=os.clock()
+local deadline=os.clock()+(U.carryTimeout or 20)
+local reach=U.carryReachDistance or 1.2
+local speed=U.carryWalkSpeed or 75
+while not stopped and U.carryToken==token do
+local currentChar=player.Character
+if currentChar~=myChar or not currentChar.Parent or myRoot.Parent==nil or myHum.Parent==nil or myHum.Health<=0 then
+error("Character lost")
+end
+if target.Parent==nil or target.Character~=targetChar then
+error("Target lost")
+end
+local currentTargetRoot=targetChar:FindFirstChild("HumanoidRootPart")
+local currentTargetHum=targetChar:FindFirstChildOfClass("Humanoid")
+if not currentTargetRoot or not currentTargetHum or currentTargetHum.Health<=0 then
+error("Target lost")
+end
+local now=os.clock()
+local dt=now-lastTime
+lastTime=now
+if dt<0 then
+dt=0
+elseif dt>0.1 then
+dt=0.1
+end
+local pos=myRoot.CFrame.Position
+local goal=currentTargetRoot.Position
+local offset=goal-pos
+local distance=offset.Magnitude
+if distance<=reach then
+break
+end
+if now>=deadline then
+error("Target too far")
+end
+pcall(function()
+myHum.WalkSpeed=speed
+end)
+if myRoot.Anchored then
+pcall(function()
+myRoot.Anchored=false
+end)
+end
+local flat=Vector3.new(offset.X,0,offset.Z)
+if flat.Magnitude<0.001 then
+flat=Vector3.new(0,0,-1)
+else
+flat=flat.Unit
+end
+if dt>0 then
+pos=pos+offset.Unit*math.min(distance,speed*dt)
+end
+local okFace,face=pcall(CFrame.lookAt,pos,pos+flat)
+if okFace and face then
+myRoot.CFrame=face
+end
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+task.wait()
+end
+if stopped or U.carryToken~=token then
+return
+end
+local function snapOnTarget()
+if target.Parent==nil or target.Character~=targetChar then
+error("Target lost")
+end
+local root=targetChar:FindFirstChild("HumanoidRootPart")
+if not root then
+error("Target lost")
+end
+pcall(function()
+myRoot.Anchored=false
+end)
+if myChar.PivotTo then
+pcall(function()
+myChar:PivotTo(root.CFrame)
+end)
+end
+myRoot.CFrame=root.CFrame
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+end
+snapOnTarget()
+local settleUntil=os.clock()+(U.carrySettle or 0.12)
+while not stopped and U.carryToken==token and os.clock()<settleUntil do
+snapOnTarget()
+task.wait(0.03)
+end
+if stopped or U.carryToken~=token then
+return
+end
+snapOnTarget()
+pcall(function()
+myRoot.Anchored=true
+end)
+pcall(pressCarryKey)
+if stopped or U.carryToken~=token then
+return
+end
+local waitUntil=os.clock()+(U.carryWait or 0.5)
+while not stopped and U.carryToken==token and os.clock()<waitUntil do
+local remaining=waitUntil-os.clock()
+if remaining<=0 then
+break
+end
+task.wait(math.min(0.05,remaining))
+end
+if stopped or U.carryToken~=token then
+return
+end
+finish(true)
+end)
+if not ok then
+local wasActive=U.carryToken==token and not stopped
+finish(true)
+if wasActive then
+warn("[Asterion] carry failed:",err)
+U.notify("Carry",tostring(err))
+end
+end
+end)
+end
+U.runDropCommand=function()
+local ok=U.pressGKey(U.carryKeyHold or 0.05)
+if ok then
+U.notify("Drop","Dropped")
+else
+U.notify("Drop","Could not press G",false)
 end
 end
 U.arrestStandoff=3
@@ -16598,6 +16983,10 @@ elseif command=="sgkill" then
 U.runSgkillCommand(args or "", stand and actor or nil)
 elseif command=="shoot" then
 U.runShootCommand(args or "")
+elseif command=="carry" then
+U.runCarryCommand(args or "", stand and actor or nil)
+elseif command=="drop" then
+U.runDropCommand()
 elseif command=="unkill" then
 U.runUnkillCommand()
 elseif command=="arrest" then
