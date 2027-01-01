@@ -777,37 +777,26 @@ table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar s
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
 table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
 table.insert(U.standCommandDefs, { "help", "Show command help" })
-U.standCommandScroll=Instance.new("ScrollingFrame")
-U.standCommandScroll.Name="StandCommandScroll"
-U.standCommandScroll.Position=UDim2.fromOffset(206, 32)
-U.standCommandScroll.Size=UDim2.new(1, -218, 1, -42)
-U.standCommandScroll.BackgroundTransparency=1
-U.standCommandScroll.BorderSizePixel=0
-U.standCommandScroll.Active=true
-U.standCommandScroll.ScrollingDirection=Enum.ScrollingDirection.Y
-U.standCommandScroll.ScrollBarThickness=2
-U.standCommandScroll.ScrollBarImageColor3=Color3.fromRGB(70, 70, 70)
-U.standCommandScroll.Parent=U.standBox
 U.standCommandLabels={}
 local standCommandCount=#U.standCommandDefs
 local compactStandList=standCommandCount>20
 local denseStandList=standCommandCount>22
 local ultraDenseStandList=standCommandCount>23
-local standRowStep=ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20))
-local standDescOffset=ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12))
-local standDescHeight=denseStandList and 7 or (compactStandList and 8 or 9)
+local tightStandList=standCommandCount>26
+local standRowStep=tightStandList and 14 or (ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20)))
+local standDescOffset=tightStandList and 7 or (ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12)))
+local standDescHeight=tightStandList and 6 or (denseStandList and 7 or (compactStandList and 8 or 9))
 local standCommandHeight=denseStandList and 10 or (compactStandList and 11 or 12)
 local standCommandTextSize=compactStandList and 10 or 11
-local standDescTextSize=compactStandList and 8 or 9
+local standDescTextSize=tightStandList and 7 or (compactStandList and 8 or 9)
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=4 + (index - 1) * standRowStep
-local commandLabel=label(U.standCommandScroll, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(8, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
+local rowY=34 + (index - 1) * standRowStep
+local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
-local descriptionLabel=label(U.standCommandScroll, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(8, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
+local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
 end
-U.standCommandScroll.CanvasSize=UDim2.new(0, 0, 0, 4 + standCommandCount * standRowStep)
 U.refreshStandUI=function()
 U.standUserBox.Text=U.standUsername
 U.standUserStatus.Text=U.standUsername ~="" and ("Active: " .. U.standUsername) or "No user set"
