@@ -746,7 +746,7 @@ U.standCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
-{ "summon", "Follow behind the stand user" },
+{ "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish", "Stay 20 studs below the stand user" },
 { "fvanish", "Stay 2000 studs above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
@@ -5462,11 +5462,12 @@ U.standHome=nil
 U.buttonStand.Text="Stand"
 end
 U.stopStand=stopStand
-local function startStand(target)
+local function startStand(target, floorMode)
 if not target or target==player or target.Parent==nil then
 return
 end
-U.standBaseMode="summon"
+local onFloor=floorMode==true
+U.standBaseMode=onFloor and "fsummon" or "summon"
 U.standModeWanted=true
 local myChar=player.Character
 local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -5495,6 +5496,8 @@ U.setOrbitPanelOpen(false)
 U.standRoot=myRoot
 U.standHome=myRoot.CFrame
 U.standWasAnchored=myRoot.Anchored
+U.standPlatform=nil
+if not onFloor then
 local platform=Instance.new("Part")
 platform.Name="AsterionStandPlatform"
 platform.Size=Vector3.new(6, 1, 6)
@@ -5509,6 +5512,7 @@ platform.BottomSurface=Enum.SurfaceType.Smooth
 platform.CFrame=CFrame.new(myRoot.Position.X, myRoot.Position.Y - 3, myRoot.Position.Z)
 platform.Parent=workspace
 U.standPlatform=platform
+end
 myRoot.Anchored=false
 myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
@@ -5526,7 +5530,7 @@ myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
 return true
 end
-local nextCFrame=currentTarget.CFrame * CFrame.new(-2.5, 3, 4)
+local nextCFrame=currentTarget.CFrame * CFrame.new(-2.5, onFloor and 0 or 3, 4)
 myRoot.CFrame=nextCFrame * CFrame.Angles(0, U.spinAngle, 0)
 lastCFrame=nextCFrame
 myRoot.AssemblyLinearVelocity=Vector3.zero
@@ -10528,6 +10532,7 @@ p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
 p .. "summon  —  follow behind the stand user",
+p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
@@ -11042,6 +11047,10 @@ local target=U.findStandPlayer()
 if not target then
 return false
 end
+if U.standBaseMode=="fsummon" then
+startStand(target, true)
+return U.standConnection ~=nil
+end
 if U.standBaseMode=="vanish" then
 startVanish(target)
 return U.vanishConnection ~=nil
@@ -11187,6 +11196,18 @@ if U.standConnection then
 U.notify("Summon", "On")
 else
 U.notify("Summon", "Could not summon")
+end
+elseif command=="fsummon" then
+local target=U.findStandPlayer()
+if not target then
+U.notify("FSummon", "Stand user not in server")
+return
+end
+startStand(target, true)
+if U.standConnection then
+U.notify("FSummon", "On")
+else
+U.notify("FSummon", "Could not summon")
 end
 elseif command=="vanish" then
 local target=U.findStandPlayer()
