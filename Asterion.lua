@@ -753,7 +753,7 @@ U.standBaseCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float [speed] [player]", "Float under the stand user or a named player; lifts you if no target" },
+{ "float [speed] [player]", "Float under the command user or a named player; lifts you if no target" },
 { "say <message>", "Make the stand say a message in chat" },
 { "promote <player>", "Let a player run stand commands (not summon/vanish)" },
 { "revoke <player>", "Remove a player's stand command access" },
@@ -824,12 +824,13 @@ local compactStandList=standCommandCount>20
 local denseStandList=standCommandCount>22
 local ultraDenseStandList=standCommandCount>23
 local tightStandList=standCommandCount>26
-local standRowStep=tightStandList and 14 or (ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20)))
-local standDescOffset=tightStandList and 7 or (ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12)))
+local packedStandList=standCommandCount>29
+local standRowStep=packedStandList and 12 or (tightStandList and 14 or (ultraDenseStandList and 16 or (denseStandList and 17 or (compactStandList and 18 or 20))))
+local standDescOffset=packedStandList and 6 or (tightStandList and 7 or (ultraDenseStandList and 8 or (denseStandList and 9 or (compactStandList and 10 or 12))))
 local standDescHeight=tightStandList and 6 or (denseStandList and 7 or (compactStandList and 8 or 9))
 local standCommandHeight=denseStandList and 10 or (compactStandList and 11 or 12)
 local standCommandTextSize=compactStandList and 10 or 11
-local standDescTextSize=tightStandList and 7 or (compactStandList and 8 or 9)
+local standDescTextSize=packedStandList and 6 or (tightStandList and 7 or (compactStandList and 8 or 9))
 for index, entry in ipairs(U.standCommandDefs) do
 local rowY=34 + (index - 1) * standRowStep
 local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
@@ -10775,7 +10776,7 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
-p .. "float [speed] [player]  —  float under the stand user or a named player; lifts you if no target",
+p .. "float [speed] [player]  —  float under the command user or a named player; lifts you if no target",
 p .. "say <message>  —  make the stand say a message in chat",
 p .. "promote <player>  —  let a player run stand commands (not summon/vanish)",
 p .. "revoke <player>  —  remove a player's stand command access",
@@ -10957,7 +10958,7 @@ return nil
 end
 return target, character, heldPart
 end
-U.chatBring=function(rawArgs, stand)
+U.chatBring=function(rawArgs, stand, actor)
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$")
 local target=nil
 if raw=="" then
@@ -10979,7 +10980,7 @@ if target==player then
 U.notify("Bring", "Cannot bring yourself")
 return
 end
-local anchor=stand and U.findStandPlayer() or player
+local anchor=stand and (actor or U.findStandPlayer()) or player
 if not anchor then
 U.notify("Bring", "Stand user not in server")
 return
@@ -11057,7 +11058,7 @@ return nil
 end
 return tonumber(token)
 end
-U.chatWGoto=function(rawArgs, stand)
+U.chatWGoto=function(rawArgs, stand, actor)
 local trimmed=(rawArgs or ""):match("^%s*(.-)%s*$")
 local tokens={}
 for token in trimmed:gmatch("%S+") do
@@ -11100,7 +11101,7 @@ U.notify("Wgoto speed " .. tostring(speed), true)
 return
 end
 if stand then
-target=U.findStandPlayer()
+target=actor or U.findStandPlayer()
 if not target then
 U.notify("Wgoto", "Stand user not in server")
 return
@@ -11139,7 +11140,7 @@ return
 end
 local spawnCFrame=nil
 if stand then
-local standUser=U.findStandPlayer()
+local standUser=actor or U.findStandPlayer()
 local standUserCharacter=standUser and standUser.Character
 local standUserRoot=standUserCharacter and standUserCharacter:FindFirstChild("HumanoidRootPart")
 if not standUserRoot then
@@ -11450,6 +11451,7 @@ end
 U.protectEnabled=false
 U.protectDistance=5
 U.protectCooldowns={}
+U.protectActor=nil
 U.sentryEnabled=false
 U.spinLastTime=os.clock()
 U.spinConnection=RunService.Heartbeat:Connect(function()
@@ -15639,15 +15641,24 @@ end
 saveSettings()
 U.notifyAction("Prison Life Commands",enable and "Unlocked in any game" or "Locked outside Prison Life",enable)
 end
-U.runChatCommandCore=function(command, args, stand)
+U.runChatCommandCore=function(command, args, stand, actor)
+local hasActor=actor~=nil
+actor=actor or U.findStandPlayer() or player
+local selfTarget=hasActor and actor or player
+local function ownerTarget()
+if hasActor then
+return actor
+end
+return U.findStandPlayer()
+end
 if command=="goto" then
 U.chatGoto(args)
 elseif command=="wgoto" then
-U.chatWGoto(args, stand)
+U.chatWGoto(args, stand, actor)
 elseif command=="fling" then
 U.chatFling(args)
 elseif command=="bring" then
-U.chatBring(args, stand)
+U.chatBring(args, stand, actor)
 elseif command=="kill" then
 U.runKillCommand(args or "")
 elseif command=="arrest" then
@@ -15659,7 +15670,7 @@ U.runTeamCommand(args or "")
 elseif command=="heal" then
 U.runHealCommand()
 elseif command=="summon" then
-local target=U.findStandPlayer()
+local target=ownerTarget()
 if not target then
 U.notify("Summon", "Stand user not in server")
 return
@@ -15671,7 +15682,7 @@ else
 U.notify("Summon", "Could not summon")
 end
 elseif command=="fsummon" then
-local target=U.findStandPlayer()
+local target=ownerTarget()
 if not target then
 U.notify("FSummon", "Stand user not in server")
 return
@@ -15685,7 +15696,7 @@ end
 elseif command=="unprotect" then
 U.runProtectCommand("off")
 elseif command=="vanish" then
-local target=U.findStandPlayer()
+local target=ownerTarget()
 if not target then
 U.notify("Vanish", "Stand user not in server")
 return
@@ -15697,7 +15708,7 @@ else
 U.notify("Vanish", "Could not vanish")
 end
 elseif command=="fvanish" then
-local target=U.findStandPlayer()
+local target=ownerTarget()
 if not target then
 U.notify("FVanish", "Stand user not in server")
 return
@@ -15710,7 +15721,7 @@ U.notify("FVanish", "Could not fvanish")
 end
 elseif command=="fix" then
 U.stopAllStandTasks()
-local target=U.findStandPlayer()
+local target=ownerTarget()
 if not target then
 U.notify("Fix", "Stand user not in server")
 return
@@ -15736,7 +15747,7 @@ if U.floatConnection then
 U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
 return
 end
-target=U.findStandPlayer()
+target=actor
 if not target or target==player then
 target=player
 liftMode=true
@@ -15757,7 +15768,7 @@ U.floatSpeed=speed
 U.notify(string.format("Float speed %g studs/sec", speed), true)
 return
 end
-target=U.findStandPlayer()
+target=actor
 if not target or target==player then
 target=player
 liftMode=true
@@ -15766,7 +15777,7 @@ liftMode=false
 end
 else
 if rest:lower()=="me" or rest:lower()=="self" then
-target=player
+target=selfTarget
 else
 target=U.matchPlayerQuery(rest)
 end
@@ -15778,7 +15789,7 @@ liftMode=(target==player)
 end
 else
 if rawLower=="me" or rawLower=="self" then
-target=player
+target=selfTarget
 else
 target=U.matchPlayerQuery(raw)
 end
@@ -16070,13 +16081,14 @@ return true
 end
 U.runChatCommand=function(command, args, stand, sender, isOwner)
 if not U.checkStandCommandAccess(command, stand, isOwner) then return end
-if command=="protect" then U.runProtectCommand(args or "") return end
-if command=="sentry" then U.runSentryCommand(args or "") return end
+local actor=sender or player
+if command=="protect" then U.runProtectCommand(args or "", actor) return end
+if command=="sentry" then U.runSentryCommand(args or "", actor) return end
 if command=="sky" then U.runSkyCommand(args or "") return end
-if command=="slam" then U.runSlamCommand(args or "", stand) return end
-if command=="toss" then U.runTossCommand(args or "", stand) return end
-if command ~="fannoy" then
-U.runChatCommandCore(command, args, stand)
+if command=="slam" then U.runSlamCommand(args or "", stand, actor) return end
+if command=="toss" then U.runTossCommand(args or "", stand, actor) return end
+if command~="fannoy" then
+U.runChatCommandCore(command, args, stand, actor)
 return
 end
 local raw=(args or ""):match("^%s*(.-)%s*$")
@@ -16190,7 +16202,7 @@ local command, args=trimmed:sub(#prefix + 1):match("^%s*(%S+)%s*(.-)%s*$")
 if not command then
 return
 end
-U.runChatCommand(command:lower(), args or "", false, player, true)
+U.runChatCommand(command:lower(), args or "", false)
 end)
 local function bindStandPlayer(target)
 if U.standConnections[target] then
@@ -16251,7 +16263,7 @@ U.protectStep=function(now)
 	if U.skyActive or U.flingActive or U.flingRoot ~=nil or U.flingCleanup ~=nil then
 		return
 	end
-	local center=U.findStandPlayer()
+	local center=U.protectActor or U.findStandPlayer()
 	local centerChar=center and center.Character
 	local centerRoot=centerChar and centerChar:FindFirstChild("HumanoidRootPart")
 	if not centerRoot then
@@ -16273,13 +16285,14 @@ U.protectStep=function(now)
 		end
 	end
 end
-U.runProtectCommand=function(args)
+U.runProtectCommand=function(args, actor)
 	local raw=(args or ""):match("^%s*(.-)%s*$")
 	local rawLower=raw:lower()
 	if rawLower=="off" or rawLower=="stop" then
 		if U.protectEnabled then
 			U.protectEnabled=false
 			U.protectCooldowns={}
+			U.protectActor=nil
 			U.notify("Protect", "Off")
 		else
 			U.notify("Protect", "Not active")
@@ -16290,6 +16303,7 @@ U.runProtectCommand=function(args)
 		if U.protectEnabled then
 			U.protectEnabled=false
 			U.protectCooldowns={}
+			U.protectActor=nil
 			U.notify("Protect", "Off")
 			return
 		end
@@ -16301,10 +16315,13 @@ U.runProtectCommand=function(args)
 		end
 		U.protectDistance=distance
 	end
-	if not U.findStandPlayer() then
+	local resolvedStand=U.findStandPlayer()
+	local center=actor or resolvedStand
+	if not center or (center==player and not resolvedStand) then
 		U.notify("Protect", "Stand user not in server")
 		return
 	end
+	U.protectActor=center
 	if U.protectEnabled then
 		U.notify(string.format("Protect %g studs", U.protectDistance), true)
 	else
@@ -16320,6 +16337,7 @@ U.sentryShotPad=3
 U.sentryGunOriginRadius=15
 U.sentryMeleeDelay=0.12
 U.sentryUser=nil
+U.sentryActor=nil
 U.sentryCharConnection=nil
 U.sentryHealthConnection=nil
 U.sentryReplicateConnection=nil
@@ -16500,7 +16518,7 @@ U.sentryOnReplicate=function(list,now)
 if not U.sentryEnabled or type(list)~="table" then
 return
 end
-local user=U.findStandPlayer()
+local user=U.sentryActor or U.findStandPlayer()
 if not user or user==player then
 return
 end
@@ -16578,7 +16596,7 @@ if not U.sentryEnabled then
 return
 end
 U.sentryBindReplicate()
-local stand=U.findStandPlayer()
+local stand=U.sentryActor or U.findStandPlayer()
 if not stand or stand==player then
 U.sentryBindUser(nil)
 return
@@ -16629,6 +16647,7 @@ end
 end
 U.sentryStop=function()
 U.sentryEnabled=false
+U.sentryActor=nil
 U.sentryDisconnectUser()
 if U.sentryReplicateConnection then
 pcall(function()
@@ -16642,7 +16661,7 @@ U.sentryCooldowns={}
 U.sentryLastHealth=nil
 U.sentryLastGunHit=-math.huge
 end
-U.runSentryCommand=function(args)
+U.runSentryCommand=function(args, actor)
 local raw=(args or ""):match("^%s*(.-)%s*$")
 local lower=raw:lower()
 if lower=="off" or lower=="stop" then
@@ -16664,11 +16683,13 @@ U.notify("Sentry","Off")
 end
 return
 end
-local stand=U.findStandPlayer()
-if not stand then
+local resolvedStand=U.findStandPlayer()
+local stand=actor or resolvedStand
+if not stand or (stand==player and not resolvedStand) then
 U.notify("Sentry","Stand user not in server")
 return
 end
+U.sentryActor=stand
 U.sentryEnabled=true
 U.sentryUser=nil
 U.sentryLastHealth=nil
@@ -16877,7 +16898,7 @@ U.runSkyCommand=function(args)
 	U.skyActive=true
 	U.notify("Sky "..target.DisplayName,true)
 end
-U.runSlamCommand=function(args, stand)
+U.runSlamCommand=function(args, stand, actor)
 	if not U.inFlingGame then
 		U.notify("Slam","Only available in Fling Things and People")
 		return
@@ -16905,6 +16926,10 @@ U.runSlamCommand=function(args, stand)
 		local standUser=U.findStandPlayer()
 		if standUser and target==standUser then
 			U.notify("Slam","Cannot slam the stand user")
+			return
+		end
+		if actor and target==actor then
+			U.notify("Slam","Cannot slam yourself")
 			return
 		end
 	end
@@ -16957,7 +16982,7 @@ U.runSlamCommand=function(args, stand)
 	Debris:AddItem(velocity,0.35)
 	U.notify("Slam "..target.DisplayName,true)
 end
-U.runTossCommand=function(args, stand)
+U.runTossCommand=function(args, stand, actor)
 	if not U.inFlingGame then
 		U.notify("Toss","Only available in Fling Things and People")
 		return
@@ -17006,13 +17031,14 @@ U.runTossCommand=function(args, stand)
 			return
 		end
 	end
-	local anchor=stand and U.findStandPlayer() or player
+	local anchor=stand and (actor or U.findStandPlayer()) or player
 	if not anchor then
 		U.notify("Toss","Stand user not in server")
 		return
 	end
 	if target==player or target==anchor then
-		U.notify("Toss",stand and "Cannot toss the stand user" or "Cannot toss yourself")
+		local standUser=U.findStandPlayer()
+		U.notify("Toss",(target==standUser) and "Cannot toss the stand user" or "Cannot toss yourself")
 		return
 	end
 	local targetChar=target.Character
