@@ -6100,8 +6100,26 @@ end
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
 end
+local liftConnection=nil
+if RunService.BindToRenderStep and Enum and Enum.RenderPriority and Enum.RenderPriority.Last then
+local bound=pcall(function()
+RunService:BindToRenderStep("AsterionFloatLift", Enum.RenderPriority.Last.Value, stepLift)
+end)
+if bound then
+liftConnection={Disconnect=function()
+if RunService.UnbindFromRenderStep then
+pcall(function()
+RunService:UnbindFromRenderStep("AsterionFloatLift")
+end)
+end
+end}
+end
+end
+if not liftConnection then
 local liftEvent=RunService.RenderStepped or RunService.Heartbeat
-U.floatConnection=liftEvent:Connect(stepLift)
+liftConnection=liftEvent:Connect(stepLift)
+end
+U.floatConnection=liftConnection
 stepLift()
 return U.floatConnection~=nil
 end
@@ -10762,10 +10780,14 @@ end
 U.chatHelpGui.Enabled=true
 end
 U.matchPlayerQuery=function(rawArgs)
-local query=(rawArgs or ""):lower()
+local query=(rawArgs or ""):lower():match("^%s*(.-)%s*$")
+if query:sub(1, 1)=="@" then
+query=query:sub(2)
+end
 if query=="" then
 return nil
 end
+local compactQuery=query:gsub("[^%w]", "")
 local target=nil
 local bestScore=math.huge
 for _, other in ipairs(Players:GetPlayers()) do
@@ -10785,6 +10807,16 @@ elseif username:find(query, 1, true) then
 score=4
 elseif display:find(query, 1, true) then
 score=5
+elseif compactQuery ~="" then
+local compactName=username:gsub("[^%w]", "")
+local compactDisplay=display:gsub("[^%w]", "")
+if compactName:sub(1, #compactQuery)==compactQuery then
+score=6
+elseif compactName:find(compactQuery, 1, true) then
+score=7
+elseif compactDisplay:find(compactQuery, 1, true) then
+score=8
+end
 end
 if score and score < bestScore then
 bestScore=score
