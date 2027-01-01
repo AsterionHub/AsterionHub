@@ -11939,6 +11939,34 @@ U.killActive=false
 U.killToken=nil
 U.killStop=nil
 U.killMode=nil
+U.killGunBurstHold=0.1
+U.killGunModRate=0
+U.killGunModOriginals=setmetatable({},{__mode="k"})
+U.killGunModApply=function(tool)
+if not tool then
+return false
+end
+local ok=pcall(function()
+local orig=U.killGunModOriginals[tool]
+if not orig then
+orig={FireRate=tool:GetAttribute("FireRate"),AutoFire=tool:GetAttribute("AutoFire")}
+U.killGunModOriginals[tool]=orig
+end
+tool:SetAttribute("FireRate",U.killGunModRate)
+tool:SetAttribute("AutoFire",true)
+return true
+end)
+return ok
+end
+U.killGunModRestoreAll=function()
+for tool,orig in pairs(U.killGunModOriginals) do
+pcall(function()
+tool:SetAttribute("FireRate",orig.FireRate)
+tool:SetAttribute("AutoFire",orig.AutoFire)
+end)
+end
+U.killGunModOriginals=setmetatable({},{__mode="k"})
+end
 U.killIsGun=function(tool)
 if not tool then
 return false
@@ -12413,19 +12441,17 @@ if #drivers==0 then
 return false
 end
 local input={UserInputType=Enum.UserInputType.Touch,UserInputState=Enum.UserInputState.Begin,KeyCode=Enum.KeyCode.Unknown,Position=Vector3.new(x,y,0),Delta=Vector3.zero}
+task.delay(hold or 0.04,function()
+pcall(function()
+input.UserInputState=Enum.UserInputState.End
+end)
+end)
 local sent=false
 for _,f in ipairs(drivers) do
 local ok=pcall(f,input,false)
 if ok then
 sent=true
 end
-end
-if sent then
-task.delay(hold or 0.04,function()
-pcall(function()
-input.UserInputState=Enum.UserInputState.End
-end)
-end)
 end
 return sent
 end
@@ -12635,8 +12661,10 @@ end
 return viewport.X*0.5,viewport.Y*0.5
 end
 local function pressShot(gun,part)
+local hold=U.killGunBurstHold or 0.05
+local started=os.clock()
 local x,y=shootPoint(part)
-local driven=U.killDriveInput(x,y)
+local driven=U.killDriveInput(x,y,hold)
 if not driven then
 local okVim,vim=pcall(function()
 return game:GetService("VirtualInputManager")
@@ -12650,7 +12678,7 @@ if touch then
 pcall(function()
 vim:SendTouchEvent(42,Enum.UserInputState.Begin.Value,x,y)
 end)
-task.delay(0.04,function()
+task.delay(hold,function()
 pcall(function()
 vim:SendTouchEvent(42,Enum.UserInputState.End.Value,x,y)
 end)
@@ -12659,13 +12687,17 @@ else
 pcall(function()
 vim:SendMouseButtonEvent(x,y,0,true,game,0)
 end)
-task.delay(0.04,function()
+task.delay(hold,function()
 pcall(function()
 vim:SendMouseButtonEvent(x,y,0,false,game,0)
 end)
 end)
 end
 end
+end
+local elapsed=os.clock()-started
+if elapsed<hold then
+task.wait(hold-elapsed)
 end
 pcall(function()
 gun:Activate()
@@ -12689,13 +12721,14 @@ end)
 return pressed
 end
 local function equipGun(gun)
+pcall(U.killGunModApply,gun)
 if gun.Parent==myChar then
-return true
-end
 pcall(function()
 myHum:UnequipTools()
 end)
 task.wait(0.05)
+end
+pcall(U.killGunModApply,gun)
 pcall(function()
 myHum:EquipTool(gun)
 end)
@@ -12706,6 +12739,7 @@ end
 if gun.Parent~=myChar then
 return false
 end
+pcall(U.killGunModApply,gun)
 local equipTime=0.2
 pcall(function()
 local value=tonumber(gun:GetAttribute("EquipTime"))
@@ -12757,6 +12791,7 @@ RunService:UnbindFromRenderStep(aimBindName)
 end)
 aimBound=false
 end
+pcall(U.killGunModRestoreAll)
 local currentChar=player.Character
 if currentChar==myChar and currentChar.Parent then
 local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
@@ -12903,16 +12938,9 @@ if stillEmpty then
 break
 end
 else
+pcall(U.killGunModApply,gun)
 pcall(pressShot,gun,currentPart)
 shots=shots+1
-local fireRate=0.1
-pcall(function()
-local value=tonumber(gun:GetAttribute("FireRate"))
-if value then
-fireRate=math.clamp(value,0.05,0.35)
-end
-end)
-task.wait(fireRate)
 end
 end
 end
