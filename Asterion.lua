@@ -5812,6 +5812,7 @@ U.floatHome=nil
 U.floatWasAnchored=false
 U.floatHumanoid=nil
 U.floatSavedAutoRotate=nil
+U.floatSavedPlatformStand=nil
 U.floatSpeed=4
 U.floatResumeStand=false
 U.floatResumeMode=nil
@@ -5852,10 +5853,16 @@ pcall(function()
 humanoid.AutoRotate=U.floatSavedAutoRotate
 end)
 end
+if humanoid and humanoid.Parent and U.floatSavedPlatformStand ~=nil then
+pcall(function()
+humanoid.PlatformStand=U.floatSavedPlatformStand
+end)
+end
 U.floatRoot=nil
 U.floatHome=nil
 U.floatHumanoid=nil
 U.floatSavedAutoRotate=nil
+U.floatSavedPlatformStand=nil
 U.floatResumeStand=false
 U.floatResumeMode=nil
 U.floatLiftTarget=nil
@@ -6003,8 +6010,8 @@ if not target or target.Parent==nil then
 return false
 end
 local character=target.Character
-local root=character and character:FindFirstChild("HumanoidRootPart")
 local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+local root=character and (character:FindFirstChild("HumanoidRootPart") or (humanoid and humanoid.RootPart) or character.PrimaryPart)
 if not character or not root or not humanoid or humanoid.Health<=0 then
 return false
 end
@@ -6024,15 +6031,17 @@ U.floatHome=root.CFrame
 U.floatWasAnchored=root.Anchored
 U.floatHumanoid=humanoid
 U.floatSavedAutoRotate=humanoid.AutoRotate
+U.floatSavedPlatformStand=humanoid.PlatformStand==true
 pcall(function()
 humanoid.AutoRotate=false
+humanoid.PlatformStand=true
 end)
 U.floatBaseX=root.Position.X
 U.floatBaseZ=root.Position.Z
 U.floatY=root.Position.Y
 U.floatRotation=root.CFrame.Rotation
 U.floatLastTime=os.clock()
-root.Anchored=false
+root.Anchored=true
 root.AssemblyLinearVelocity=Vector3.zero
 root.AssemblyAngularVelocity=Vector3.zero
 local function bindRoot(newCharacter, newRoot, newHumanoid, now)
@@ -6042,20 +6051,27 @@ pcall(function()
 oldHumanoid.AutoRotate=U.floatSavedAutoRotate
 end)
 end
+if oldHumanoid and oldHumanoid.Parent and U.floatSavedPlatformStand ~=nil then
+pcall(function()
+oldHumanoid.PlatformStand=U.floatSavedPlatformStand
+end)
+end
 U.floatRoot=newRoot
 U.floatHome=newRoot.CFrame
 U.floatWasAnchored=newRoot.Anchored
 U.floatHumanoid=newHumanoid
 U.floatSavedAutoRotate=newHumanoid.AutoRotate
+U.floatSavedPlatformStand=newHumanoid.PlatformStand==true
 pcall(function()
 newHumanoid.AutoRotate=false
+newHumanoid.PlatformStand=true
 end)
 U.floatBaseX=newRoot.Position.X
 U.floatBaseZ=newRoot.Position.Z
 U.floatY=newRoot.Position.Y
 U.floatRotation=newRoot.CFrame.Rotation
 U.floatLastTime=now
-newRoot.Anchored=false
+newRoot.Anchored=true
 newRoot.AssemblyLinearVelocity=Vector3.zero
 newRoot.AssemblyAngularVelocity=Vector3.zero
 end
@@ -6069,8 +6085,8 @@ stopFloat()
 return
 end
 local currentCharacter=currentTarget.Character
-local currentRoot=currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
 local currentHumanoid=currentCharacter and currentCharacter:FindFirstChildOfClass("Humanoid")
+local currentRoot=currentCharacter and (currentCharacter:FindFirstChild("HumanoidRootPart") or (currentHumanoid and currentHumanoid.RootPart) or currentCharacter.PrimaryPart)
 if not currentCharacter or not currentRoot or not currentHumanoid or currentHumanoid.Health<=0 then
 stopFloat()
 U.notify("Float","Ended")
@@ -6089,8 +6105,14 @@ elseif dt > 0.1 then
 dt=0.1
 end
 U.floatY=(U.floatY or currentRoot.Position.Y) + dt * U.floatSpeed
-currentRoot.Anchored=false
-currentRoot.CFrame=CFrame.new(U.floatBaseX, U.floatY, U.floatBaseZ) * U.floatRotation
+local liftCFrame=CFrame.new(U.floatBaseX, U.floatY, U.floatBaseZ) * U.floatRotation
+currentRoot.Anchored=true
+currentRoot.CFrame=liftCFrame
+if currentCharacter.PivotTo then
+pcall(function()
+currentCharacter:PivotTo(liftCFrame)
+end)
+end
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
 end
