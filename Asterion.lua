@@ -749,21 +749,20 @@ U.standBaseCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
-{ "bring <player>", "Pull a player to the stand user" },
-{ "kill <player>", "Use inventory guns, or punch underground" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed] [player]", "Float under user or lift yourself / a named player" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
-{ "sentry", "Auto-kill stand user attackers / rerun stops" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
 { "reset", "Force reset your character" },
 }
 U.standPrisonCommandDefs={
+{ "kill <player>", "Use inventory guns, or punch underground" },
+{ "sentry", "Auto-kill stand user attackers / rerun stops" },
 { "armory", "Gather the free guns from the prison armory" },
 { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" },
 { "taze <player>", "Shoot a target with the stand's Taser (Guards)" },
@@ -771,6 +770,7 @@ U.standPrisonCommandDefs={
 { "heal", "Grab food from the cafeteria and eat it" },
 }
 U.standFlingCommandDefs={
+{ "bring <player>", "Pull a player to the stand user" },
 { "sky <player>", "Hold a player 20,000 studs up for 5s" },
 { "slam [player]", "Slam a held or named player into the ground" },
 { "toss [player] [power]", "Launch a held or named player forward" },
@@ -10719,8 +10719,6 @@ U.chatHelpBody.Text=table.concat({
 p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
-p .. "bring <player>  —  bring a player to you (or the stand user)",
-	p .. "kill <player>  —  use inventory guns, or punch from underground",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
@@ -10732,7 +10730,6 @@ p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
 p .. "protect [studs]  —  fling players near the stand user; no arg toggles",
 p .. "unprotect  —  turn protect off",
-p .. "sentry  —  auto-kill players who attack the stand user; rerun stops",
 p .. "spin [speed]  —  spin the stand while idle; spin <number> sets turns/sec",
 p .. "dance  —  run /e dance every 2 seconds",
 p .. "rejoin  —  rejoin the server",
@@ -10743,6 +10740,8 @@ p .. "prefix set <char>  —  change the chat prefix",
 }, "\n")
 if U.inPrisonGame or U.forcePrisonCommands==true then
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. table.concat({
+p .. "kill <player>  —  use inventory guns, or punch from underground",
+p .. "sentry  —  auto-kill players who attack the stand user; rerun stops",
 p .. "armory  —  gather the free guns from the prison armory",
 p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)",
 p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)",
@@ -10754,6 +10753,7 @@ U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  eq
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
 if U.inFlingGame then
 U.chatHelpBody.Text=table.concat({
+p .. "bring <player>  —  bring a player to you (or the stand user)",
 p .. "sky <player>  —  grab a player and hold them 20,000 studs up for 5s",
 p .. "slam [player]  —  slam the held or named player into the ground",
 p .. "toss [player] [power]  —  launch the held or named player forward",
