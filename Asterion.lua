@@ -10300,7 +10300,7 @@ end
 end
 return false
 end
-local function triggerbotRelease()
+local function triggerbotRelease(clickX, clickY)
 if not U.triggerbotHeld then
 return
 end
@@ -10314,8 +10314,8 @@ end
 elseif mode=="vim" then
 pcall(function()
 local location=UserInputService:GetMouseLocation()
-local x=(playerMouse and playerMouse.X) or location.X
-local y=(playerMouse and playerMouse.Y) or location.Y
+local x=tonumber(clickX) or (playerMouse and playerMouse.X) or location.X
+local y=tonumber(clickY) or (playerMouse and playerMouse.Y) or location.Y
 local vim=game:GetService("VirtualInputManager")
 vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
 end)
@@ -10327,7 +10327,7 @@ pcall(mouse1up)
 end
 end
 end
-U.triggerbotScheduleRelease=function(delay)
+U.triggerbotScheduleRelease=function(delay, clickX, clickY)
 local id=U.triggerbotPressId + 1
 U.triggerbotPressId=id
 U.triggerbotHeld=true
@@ -10344,8 +10344,8 @@ end
 elseif mode=="vim" then
 pcall(function()
 local location=UserInputService:GetMouseLocation()
-local x=(playerMouse and playerMouse.X) or location.X
-local y=(playerMouse and playerMouse.Y) or location.Y
+local x=tonumber(clickX) or (playerMouse and playerMouse.X) or location.X
+local y=tonumber(clickY) or (playerMouse and playerMouse.Y) or location.Y
 local vim=game:GetService("VirtualInputManager")
 vim:SendMouseButtonEvent(x, y, 0, false, game, 1)
 end)
@@ -10358,18 +10358,18 @@ end
 end
 end)
 end
-local function triggerbotClick()
+local function triggerbotClick(clickX, clickY, fallbackTool)
 if type(mouse1press)=="function" and type(mouse1release)=="function" then
 if pcall(mouse1press) then
 U.triggerbotReleaseMode="release"
-U.triggerbotScheduleRelease(0.03)
+U.triggerbotScheduleRelease(0.03, clickX, clickY)
 return true
 end
 end
 if type(mouse1down)=="function" and type(mouse1up)=="function" then
 if pcall(mouse1down) then
 U.triggerbotReleaseMode="up"
-U.triggerbotScheduleRelease(0.03)
+U.triggerbotScheduleRelease(0.03, clickX, clickY)
 return true
 end
 end
@@ -10380,18 +10380,21 @@ end
 end
 local vimOk=pcall(function()
 local location=UserInputService:GetMouseLocation()
-local x=(playerMouse and playerMouse.X) or location.X
-local y=(playerMouse and playerMouse.Y) or location.Y
+local x=tonumber(clickX) or (playerMouse and playerMouse.X) or location.X
+local y=tonumber(clickY) or (playerMouse and playerMouse.Y) or location.Y
 local vim=game:GetService("VirtualInputManager")
 vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
 end)
 if vimOk then
 U.triggerbotReleaseMode="vim"
-U.triggerbotScheduleRelease(0.03)
+U.triggerbotScheduleRelease(0.03, clickX, clickY)
 return true
 end
+local tool=fallbackTool
+if not tool then
 local character=player.Character
-local tool=character and character:FindFirstChildOfClass("Tool")
+tool=character and character:FindFirstChildOfClass("Tool")
+end
 if tool then
 local okActivate=pcall(function()
 tool:Activate()
@@ -10401,6 +10404,10 @@ end
 return false
 end
 RunService.RenderStepped:Connect(function()
+if U.killActive then
+U.triggerbotNextFire=0
+return
+end
 local camera=workspace.CurrentCamera
 local character=player.Character
 local humanoid=character and character:FindFirstChildOfClass("Humanoid")
@@ -13072,8 +13079,13 @@ return viewport.X*0.5,viewport.Y*0.5
 end
 local function pressShot(gun,part)
 local hold=U.killGunBurstHold or 0.05
-local started=os.clock()
 local x,y=shootPoint(part)
+if generic then
+local okFire=pcall(triggerbotClick,x,y,gun)
+task.wait(hold)
+return okFire
+end
+local started=os.clock()
 local driven=U.killDriveInput(x,y,hold)
 if not driven then
 local okVim,vim=pcall(function()
