@@ -13974,13 +13974,17 @@ U.runSgkillCommand=function(rawArgs, actor)
 return U.runKillCommand(rawArgs,{generic=true,stationary=true,actor=actor})
 end
 U.runUnkillCommand=function()
-if U.killActive and U.killStop then
+if U.killStop then
 local ok=pcall(U.killStop,true)
 if ok then
+U.killActive=false
 U.notify("Unkill","Off")
 else
 U.notify("Unkill","Could not stop",false)
 end
+elseif U.killActive then
+U.killActive=false
+U.notify("Unkill","Off")
 else
 U.notify("Unkill","Not killing")
 end
