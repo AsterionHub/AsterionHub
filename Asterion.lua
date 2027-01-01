@@ -750,13 +750,14 @@ U.standBaseCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
+{ "gkill <player>", "Float and shoot/click with your equipped item" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed] [player]", "Float under the command user or a named player; lifts you if no target" },
 { "say <message>", "Make the stand say a message in chat" },
 { "promote <player>", "Let a player run stand commands (not summon/vanish)" },
-{ "revoke <player>", "Remove a player's stand command access" },
+{ "revoke <player|everyone>", "Remove stand access; everyone keeps yours" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
@@ -10771,6 +10772,7 @@ U.chatHelpBody.Text=table.concat({
 p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
+p .. "gkill <player>  —  float above and shoot/click the target with your equipped item",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
@@ -10779,7 +10781,7 @@ p .. "fix  —  stop all tasks and summon behind the stand user",
 p .. "float [speed] [player]  —  float under the command user or a named player; lifts you if no target",
 p .. "say <message>  —  make the stand say a message in chat",
 p .. "promote <player>  —  let a player run stand commands (not summon/vanish)",
-p .. "revoke <player>  —  remove a player's stand command access",
+p .. "revoke <player|everyone>  —  remove stand access; everyone keeps your access",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -12267,6 +12269,7 @@ U.killToken=nil
 U.killStop=nil
 U.killMode=nil
 U.killGunBurstHold=0.1
+U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
 U.killGunModApply=function(tool)
@@ -12406,6 +12409,74 @@ empty=loc<=0
 end
 end
 return empty,reloading,known
+end
+U.killEquippedTool=function()
+local character=player and player.Character
+if not character then
+return nil
+end
+local ok,children=pcall(function()
+return character:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return nil
+end
+for _,child in ipairs(children) do
+local okTool,isTool=pcall(function()
+return child:IsA("Tool")
+end)
+if okTool and isTool then
+return child
+end
+end
+return nil
+end
+U.gkillTools=function()
+local tools={}
+local seen={}
+local limit=U.gkillMaxTools or 8
+local function addContainer(container)
+if #tools>=limit or not container then
+return
+end
+local ok,children=pcall(function()
+return container:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return
+end
+for _,child in ipairs(children) do
+if #tools>=limit then
+break
+end
+if not seen[child] then
+local okTool,isTool=pcall(function()
+return child:IsA("Tool")
+end)
+if okTool and isTool then
+seen[child]=true
+tools[#tools+1]=child
+end
+end
+end
+end
+local equipped=U.killEquippedTool()
+if equipped then
+seen[equipped]=true
+tools[1]=equipped
+end
+if #tools<limit then
+addContainer(player and player.Character)
+end
+if #tools<limit then
+local okBackpack,backpack=pcall(function()
+return player:FindFirstChildOfClass("Backpack")
+end)
+if okBackpack then
+addContainer(backpack)
+end
+end
+return tools
 end
 U.passiveReloadEnabled=(U.inPrisonGame or U.forcePrisonCommands==true)
 U.passiveReloadInterval=0.4
@@ -12790,7 +12861,10 @@ end
 end
 return sent
 end
-U.runKillCommand=function(rawArgs)
+U.runKillCommand=function(rawArgs, options)
+local generic=type(options)=="table" and options.generic==true
+local tag=generic and "Gkill" or "Kill"
+local commandName=generic and "gkill" or "kill"
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
 local rawLower=raw:lower()
 if U.killActive then
@@ -12798,7 +12872,7 @@ if raw=="" or rawLower=="off" or rawLower=="stop" then
 if U.killStop then
 U.killStop(true)
 end
-U.notify("Kill","Off")
+U.notify(tag,"Off")
 return
 end
 if U.killStop then
@@ -12806,26 +12880,26 @@ U.killStop(true)
 end
 end
 if raw=="" or rawLower=="off" or rawLower=="stop" then
-U.notify("Kill","Usage: kill <player>")
+U.notify(tag,"Usage: "..commandName.." <player>")
 return
 end
 local target=U.matchPlayerQuery(raw)
 if not target then
-U.notify("Kill","No player matching "..raw)
+U.notify(tag,"No player matching "..raw)
 return
 end
 local targetChar=target.Character
 local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
 local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
 if not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
-U.notify("Kill","Target not ready")
+U.notify(tag,"Target not ready")
 return
 end
 local myChar=player.Character
 local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
 local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
 if not myChar or not myHum or not myRoot or myHum.Health<=0 then
-U.notify("Kill","Character not ready")
+U.notify(tag,"Character not ready")
 return
 end
 local resumeStand,resumeMode=false,U.standBaseMode or "summon"
@@ -12849,7 +12923,7 @@ myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
 myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
 if not myChar or not myHum or not myRoot or myHum.Health<=0 then
 restorePreviousStand()
-U.notify("Kill","Character not ready")
+U.notify(tag,"Character not ready")
 return
 end
 targetChar=target.Character
@@ -12857,7 +12931,7 @@ targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
 targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
 if not target or not target.Parent or not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
 restorePreviousStand()
-U.notify("Kill","Target not ready")
+U.notify(tag,"Target not ready")
 return
 end
 local focused=UserInputService:GetFocusedTextBox()
@@ -12866,10 +12940,11 @@ pcall(function()
 focused:ReleaseFocus()
 end)
 end
-local guns=U.killGunTools()
+local guns=generic and U.gkillTools() or U.killGunTools()
 local token={}
 local stopped=false
-local mode=#guns>0 and "gun" or "punch"
+local activeTool=guns[1]
+local mode=(generic or #guns>0) and "gun" or "punch"
 local homeCFrame=myRoot.CFrame
 local savedAnchored=myRoot.Anchored
 local savedAutoRotate=myHum.AutoRotate
@@ -13034,9 +13109,11 @@ local elapsed=os.clock()-started
 if elapsed<hold then
 task.wait(hold-elapsed)
 end
+if gun then
 pcall(function()
 gun:Activate()
 end)
+end
 return true
 end
 local function pressKey(keyCode,hold)
@@ -13055,18 +13132,55 @@ vim:SendKeyEvent(false,keyCode,false,game)
 end)
 return pressed
 end
+local function canModifyTool(tool)
+if not tool then
+return false
+end
+return not generic
+end
+local function equipFromHotbar(tool)
+if not generic or not tool or tool.Parent==myChar then
+return tool~=nil and tool.Parent==myChar
+end
+if type(U.equipToolsForSlots)~="function" or type(U.equipKeys)~="table" then
+return false
+end
+local okList,list=pcall(U.equipToolsForSlots)
+if not okList or type(list)~="table" then
+return false
+end
+local slot=nil
+for index,candidate in ipairs(list) do
+if candidate==tool then
+slot=index
+break
+end
+end
+if not slot or not U.equipKeys[slot] then
+return false
+end
+pressKey(U.equipKeys[slot],0.05)
+task.wait(0.1)
+return tool.Parent==myChar
+end
 local function equipGun(gun)
+if canModifyTool(gun) then
 pcall(U.killGunModApply,gun)
+end
 if gun.Parent==myChar then
 pcall(function()
 myHum:UnequipTools()
 end)
 task.wait(0.05)
 end
+if canModifyTool(gun) then
 pcall(U.killGunModApply,gun)
+end
+if not equipFromHotbar(gun) then
 pcall(function()
 myHum:EquipTool(gun)
 end)
+end
 local waitUntil=os.clock()+0.8
 while not stopped and U.killToken==token and os.clock()<waitUntil and gun.Parent~=myChar do
 task.wait(0.03)
@@ -13074,7 +13188,9 @@ end
 if gun.Parent~=myChar then
 return false
 end
+if canModifyTool(gun) then
 pcall(U.killGunModApply,gun)
+end
 local equipTime=0.2
 pcall(function()
 local value=tonumber(gun:GetAttribute("EquipTime"))
@@ -13183,7 +13299,7 @@ U.killStop=stopFunction
 local okInit,initialRoot,initialPart=pcall(currentTarget)
 if not okInit or not initialRoot or not initialPart then
 finish(true)
-U.notify("Kill","Target not ready")
+U.notify(tag,"Target not ready")
 return
 end
 pcall(placeStand,initialRoot)
@@ -13225,7 +13341,21 @@ if bound then
 aimBound=true
 end
 end
-U.notifyAction("Kill",target.DisplayName..(#guns>0 and " (guns)" or " (punch)"),true)
+local activeLabel=generic and "gun" or "punch"
+if #guns>0 then
+if generic then
+local toolName="tool"
+if guns[1] then
+pcall(function()
+toolName=tostring(guns[1].Name or "tool")
+end)
+end
+activeLabel=toolName~="" and toolName or "tool"
+else
+activeLabel="guns"
+end
+end
+U.notifyAction(tag,target.DisplayName.." ("..activeLabel..")",true)
 task.spawn(function()
 local ok,err=pcall(function()
 local deadline=os.clock()+U.killDuration
@@ -13236,6 +13366,7 @@ if stopped or U.killToken~=token or os.clock()>=gunDeadline then
 break
 end
 if alive() and gun and gun.Parent then
+activeTool=gun
 local okEquip,equipped=pcall(equipGun,gun)
 if okEquip and equipped then
 local reloads=0
@@ -13273,7 +13404,9 @@ if stillEmpty then
 break
 end
 else
+if canModifyTool(gun) then
 pcall(U.killGunModApply,gun)
+end
 pcall(pressShot,gun,currentPart)
 shots=shots+1
 end
@@ -13283,7 +13416,29 @@ end
 end
 end
 if not stopped and U.killToken==token and alive() and os.clock()<deadline then
+if generic then
+local fallbackTool=activeTool
+activeTool=nil
+U.killMode="gun"
+while not stopped and U.killToken==token and alive() and os.clock()<deadline do
+local currentPart=nil
+local okTarget=pcall(function()
+local root,part=currentTarget()
+if root and part then
+placeStand(root)
+aimAt(part)
+currentPart=part
+end
+end)
+if not okTarget then
+break
+end
+pcall(pressShot,fallbackTool,currentPart)
+task.wait(0.05)
+end
+else
 mode="punch"
+activeTool=nil
 U.killMode="punch"
 if savedCameraType~=nil and camera then
 pcall(function()
@@ -13320,6 +13475,7 @@ end
 task.wait(0.05)
 end
 end
+end
 local killed=false
 pcall(function()
 killed=targetHum.Health<=0
@@ -13328,13 +13484,13 @@ if stopped or U.killToken~=token then
 return
 end
 if killed then
-U.notifyAction("Kill",target.DisplayName.." killed",true)
+U.notifyAction(tag,target.DisplayName.." killed",true)
 elseif player.Character~=myChar or myHum.Parent==nil or myHum.Health<=0 then
-U.notifyAction("Kill","Stand lost",false)
+U.notifyAction(tag,"Stand lost",false)
 elseif target.Parent==nil or target.Character~=targetChar then
-U.notifyAction("Kill","Target lost",false)
+U.notifyAction(tag,"Target lost",false)
 else
-U.notifyAction("Kill","Could not kill "..target.DisplayName,false)
+U.notifyAction(tag,"Could not kill "..target.DisplayName,false)
 end
 finish(true)
 end)
@@ -13347,10 +13503,13 @@ local detail=tostring(err)
 if #detail>90 then
 detail=detail:sub(1,90)
 end
-U.notifyAction("Kill","Stopped: "..detail,false)
+U.notifyAction(tag,"Stopped: "..detail,false)
 end
 end
 end)
+end
+U.runGkillCommand=function(rawArgs)
+return U.runKillCommand(rawArgs,{generic=true})
 end
 U.arrestStandoff=3
 U.arrestActive=false
@@ -15641,6 +15800,78 @@ end
 saveSettings()
 U.notifyAction("Prison Life Commands",enable and "Unlocked in any game" or "Locked outside Prison Life",enable)
 end
+U.runRevokeCommand=function(rawArgs)
+if type(U.promotedPlayers)~="table" then
+U.promotedPlayers={}
+end
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+U.notify("Revoke","Usage: revoke <player|everyone>")
+return
+end
+local query=raw:lower()
+local keyword=query:sub(1,1)=="@" and query:sub(2) or query
+if keyword=="everyone" or keyword=="all" or keyword=="*" then
+local ownerName=type(U.standUsername)=="string" and U.standUsername:lower() or ""
+local ownerId=type(player)=="table" and player.UserId or nil
+local removed=0
+for userId,name in pairs(U.promotedPlayers) do
+local isOwner=(ownerName~="" and type(name)=="string" and name:lower()==ownerName) or (ownerId~=nil and tostring(userId)==tostring(ownerId))
+if not isOwner then
+U.promotedPlayers[userId]=nil
+removed=removed+1
+end
+end
+if removed>0 then
+saveSettings()
+U.notifyAction("Revoke",tostring(removed)..(removed==1 and " player lost stand command access" or " players lost stand command access"),true)
+else
+U.notify("Revoke","No promoted players to revoke")
+end
+return
+end
+local target=U.matchPlayerQuery(raw)
+if target then
+if U.promotedPlayers[target.UserId] then
+U.promotedPlayers[target.UserId]=nil
+saveSettings()
+U.notifyAction("Revoke", target.DisplayName .. " lost stand command access", true)
+else
+U.notifyAction("Revoke", target.DisplayName .. " is not promoted", false)
+end
+return
+end
+local exactId=nil
+local exactName=nil
+for userId, name in pairs(U.promotedPlayers) do
+if type(name)=="string" and name:lower()==query then
+exactId,exactName=userId,name
+break
+end
+end
+if exactName==nil then
+local matches={}
+for userId, name in pairs(U.promotedPlayers) do
+if type(name)=="string" and (name:lower():sub(1, #query)==query or name:lower():find(query, 1, true)) then
+matches[#matches+1]={ id=userId, name=name }
+end
+end
+if #matches==1 then
+exactId=matches[1].id
+exactName=matches[1].name
+elseif #matches>1 then
+U.notify("Revoke", "Multiple promoted players match " .. raw)
+return
+end
+end
+if exactName==nil then
+U.notify("Revoke", "No promoted player matching " .. raw)
+return
+end
+U.promotedPlayers[exactId]=nil
+saveSettings()
+U.notifyAction("Revoke", tostring(exactName) .. " lost stand command access", true)
+end
 U.runChatCommandCore=function(command, args, stand, actor)
 local hasActor=actor~=nil
 actor=actor or U.findStandPlayer() or player
@@ -15661,6 +15892,8 @@ elseif command=="bring" then
 U.chatBring(args, stand, actor)
 elseif command=="kill" then
 U.runKillCommand(args or "")
+elseif command=="gkill" then
+U.runGkillCommand(args or "")
 elseif command=="arrest" then
 U.runArrestCommand(args or "")
 elseif command=="taze" then
@@ -15913,53 +16146,7 @@ U.promotedPlayers[target.UserId]=target.Name
 saveSettings()
 U.notifyAction("Promote", target.DisplayName .. " can now run stand commands", true)
 elseif command=="revoke" then
-local raw=(args or ""):match("^%s*(.-)%s*$")
-if raw=="" then
-U.notify("Revoke", "Usage: revoke <player>")
-return
-end
-local query=raw:lower()
-local target=U.matchPlayerQuery(raw)
-if target then
-if U.promotedPlayers[target.UserId] then
-U.promotedPlayers[target.UserId]=nil
-saveSettings()
-U.notifyAction("Revoke", target.DisplayName .. " lost stand command access", true)
-else
-U.notifyAction("Revoke", target.DisplayName .. " is not promoted", false)
-end
-return
-end
-local exactId=nil
-local exactName=nil
-for userId, name in pairs(U.promotedPlayers) do
-if type(name)=="string" and name:lower()==query then
-exactId,exactName=userId,name
-break
-end
-end
-if exactName==nil then
-local matches={}
-for userId, name in pairs(U.promotedPlayers) do
-if type(name)=="string" and (name:lower():sub(1, #query)==query or name:lower():find(query, 1, true)) then
-matches[#matches+1]={ id=userId, name=name }
-end
-end
-if #matches==1 then
-exactId=matches[1].id
-exactName=matches[1].name
-elseif #matches>1 then
-U.notify("Revoke", "Multiple promoted players match " .. raw)
-return
-end
-end
-if exactName==nil then
-U.notify("Revoke", "No promoted player matching " .. raw)
-return
-end
-U.promotedPlayers[exactId]=nil
-saveSettings()
-U.notifyAction("Revoke", tostring(exactName) .. " lost stand command access", true)
+U.runRevokeCommand(args or "")
 elseif command=="say" then
 local message=(args or ""):match("^%s*(.-)%s*$")
 if message=="" then
