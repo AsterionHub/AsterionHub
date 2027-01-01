@@ -12019,6 +12019,82 @@ end
 end
 return empty,reloading,known
 end
+U.killInputDrivers=nil
+U.killInputDriversAt=0
+U.killGetInputDrivers=function()
+local now=os.clock()
+if U.killInputDrivers and now-U.killInputDriversAt<0.5 then
+return U.killInputDrivers
+end
+local out={}
+local loose={}
+U.killInputDriversAt=now
+pcall(function()
+if type(getconnections)=="function" and type(debug)=="table" and type(debug.getconstants)=="function" then
+local cons=getconnections(UserInputService.InputBegan)
+if type(cons)=="table" then
+for _,c in ipairs(cons) do
+local f=nil
+pcall(function()
+f=c.Function
+end)
+if type(f)=="function" then
+local cs=nil
+pcall(function()
+cs=debug.getconstants(f)
+end)
+if type(cs)=="table" then
+local abs=false
+local tt=false
+local gp=false
+for _,k in pairs(cs) do
+if k=="AbsoluteSize" then
+abs=true
+elseif k=="ToolType" then
+tt=true
+elseif k=="Gamepad1" then
+gp=true
+end
+end
+if abs and tt and gp then
+out[#out+1]=f
+elseif tt then
+loose[#loose+1]=f
+end
+end
+end
+end
+end
+end
+end)
+if #out==0 then
+out=loose
+end
+U.killInputDrivers=out
+return out
+end
+U.killDriveInput=function(x,y)
+local drivers=U.killGetInputDrivers()
+if #drivers==0 then
+return false
+end
+local input={UserInputType=Enum.UserInputType.Touch,UserInputState=Enum.UserInputState.Begin,KeyCode=Enum.KeyCode.Unknown,Position=Vector3.new(x,y,0),Delta=Vector3.zero}
+local sent=false
+for _,f in ipairs(drivers) do
+local ok=pcall(f,input,false)
+if ok then
+sent=true
+end
+end
+if sent then
+task.delay(0.04,function()
+pcall(function()
+input.UserInputState=Enum.UserInputState.End
+end)
+end)
+end
+return sent
+end
 U.runKillCommand=function(rawArgs)
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
 local rawLower=raw:lower()
@@ -12126,7 +12202,7 @@ U.killActive=true
 U.killToken=token
 U.killMode=mode
 pcall(function()
-myRoot.Anchored=true
+myRoot.Anchored=false
 myHum.AutoRotate=false
 end)
 pcall(function()
@@ -12180,6 +12256,11 @@ end
 myRoot.CFrame=cframe
 myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
 end
 local function aimAt(part)
 local cam=workspace.CurrentCamera or camera
@@ -12199,7 +12280,7 @@ UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
 end)
 return true
 end
-local function clickCenter()
+local function shootPoint(part)
 local cam=workspace.CurrentCamera or camera
 local viewport=Vector2.new(1920,1080)
 if cam then
@@ -12207,14 +12288,26 @@ pcall(function()
 viewport=cam.ViewportSize or viewport
 end)
 end
-local x=viewport.X*0.5
-local y=viewport.Y*0.5
+if cam and part then
+local ok,sp,on=pcall(function()
+return cam:WorldToViewportPoint(part.Position)
+end)
+if ok and sp and on and tonumber(sp.Z) and sp.Z>0 then
+local x=math.clamp(sp.X,0,viewport.X)
+local y=math.clamp(sp.Y,0,viewport.Y)
+return x,y
+end
+end
+return viewport.X*0.5,viewport.Y*0.5
+end
+local function pressShot(gun,part)
+local x,y=shootPoint(part)
+local driven=U.killDriveInput(x,y)
+if not driven then
 local okVim,vim=pcall(function()
 return game:GetService("VirtualInputManager")
 end)
-if not okVim or not vim then
-return false
-end
+if okVim and vim then
 local touch=false
 pcall(function()
 touch=UserInputService.TouchEnabled==true and vim.SendTouchEvent~=nil
@@ -12238,6 +12331,11 @@ vim:SendMouseButtonEvent(x,y,0,false,game,0)
 end)
 end)
 end
+end
+end
+pcall(function()
+gun:Activate()
+end)
 return true
 end
 local function pressKey(keyCode,hold)
@@ -12445,11 +12543,13 @@ if not okRe or not reequipped then
 break
 end
 end
+local currentPart=nil
 local okTarget=pcall(function()
 local root,part=currentTarget()
 if root and part then
 placeStand(root)
 aimAt(part)
+currentPart=part
 end
 end)
 if not okTarget then
@@ -12469,10 +12569,7 @@ if stillEmpty then
 break
 end
 else
-pcall(clickCenter)
-pcall(function()
-gun:Activate()
-end)
+pcall(pressShot,gun,currentPart)
 shots=shots+1
 local fireRate=0.1
 pcall(function()
