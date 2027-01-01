@@ -763,18 +763,23 @@ U.standCommandDefs={
 }
 if U.inPrisonGame then
 table.insert(U.standCommandDefs, { "armory", "Gather the free guns from the prison armory" })
+table.insert(U.standCommandDefs, { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" })
 end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
 table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
 table.insert(U.standCommandDefs, { "help", "Show command help" })
 U.standCommandLabels={}
+local compactStandList=#U.standCommandDefs>20
+local standRowStep=compactStandList and 19 or 20
+local standDescOffset=compactStandList and 11 or 12
+local standDescHeight=compactStandList and 8 or 9
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=34 + (index - 1) * 20
+local rowY=34 + (index - 1) * standRowStep
 local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 12), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 11, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
-local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, 9), UDim2.fromOffset(214, rowY + 12), U.FONT, 9, U.KNOB_OFF)
+local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, 9, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
 end
 U.refreshStandUI=function()
@@ -10563,6 +10568,7 @@ p .. "prefix set <char>  —  change the chat prefix",
 }, "\n")
 if U.inPrisonGame then
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather the free guns from the prison armory"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)"
 end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
@@ -11030,6 +11036,9 @@ end
 return nil
 end
 U.stopAllStandTasks=function()
+if U.arrestStop then
+U.arrestStop(false)
+end
 if U.killStop then
 U.killStop(false)
 end
@@ -12655,6 +12664,356 @@ end
 end
 end)
 end
+U.arrestStandoff=3
+U.arrestActive=false
+U.arrestToken=nil
+U.arrestStop=nil
+U.arrestFindRemote=function()
+local replicated=game:GetService("ReplicatedStorage")
+local remotes=replicated and replicated:FindFirstChild("Remotes")
+local remote=remotes and remotes:FindFirstChild("ArrestPlayer")
+if remote then
+return remote,true
+end
+local legacy=workspace and workspace:FindFirstChild("Remote")
+remote=legacy and legacy:FindFirstChild("arrest")
+if remote then
+return remote,false
+end
+return nil,false
+end
+U.arrestTargetMarked=function(target,initialTeam)
+if not target then
+return false
+end
+local marked=false
+pcall(function()
+local character=target.Character
+local head=character and character:FindFirstChild("Head")
+if head and head:FindFirstChild("handcuffedGui") then
+marked=true
+return
+end
+if initialTeam=="Criminals" and target.Team and target.Team.Name=="Inmates" then
+marked=true
+end
+end)
+return marked
+end
+U.runArrestCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+U.notify("Arrest","Usage: arrest <player>")
+return
+end
+if not U.inPrisonGame then
+U.notify("Arrest","Only available in Prison Life")
+return
+end
+local myTeam=nil
+pcall(function()
+myTeam=player.Team
+end)
+if not myTeam or myTeam.Name~="Guards" then
+U.notify("Arrest","Only Guards can arrest")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Arrest","No player matching "..raw)
+return
+end
+local targetTeam=nil
+pcall(function()
+targetTeam=target.Team
+end)
+if targetTeam and targetTeam.Name=="Guards" then
+U.notify("Arrest","Cannot arrest a Guard")
+return
+end
+local remote,modern=U.arrestFindRemote()
+if not remote then
+U.notify("Arrest","Arrest remote not found")
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+U.notify("Arrest","Target not ready")
+return
+end
+local myChar=player.Character
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+U.notify("Arrest","Character not ready")
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
+U.stopAllStandTasks()
+myChar=player.Character
+myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+restorePreviousStand()
+U.notify("Arrest","Character not ready")
+return
+end
+targetChar=target.Character
+targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not target or not target.Parent or not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+restorePreviousStand()
+U.notify("Arrest","Target not ready")
+return
+end
+remote,modern=U.arrestFindRemote()
+if not remote then
+restorePreviousStand()
+U.notify("Arrest","Arrest remote not found")
+return
+end
+local targetHead=targetChar:FindFirstChild("Head")
+local initialTeam=""
+pcall(function()
+if target.Team then
+initialTeam=tostring(target.Team.Name)
+end
+end)
+local variants={}
+if modern then
+table.insert(variants,{target,1})
+table.insert(variants,{target})
+table.insert(variants,{targetRoot})
+if targetHead then
+table.insert(variants,{targetHead})
+end
+else
+table.insert(variants,{targetRoot})
+if targetHead then
+table.insert(variants,{targetHead})
+end
+table.insert(variants,{target,1})
+table.insert(variants,{target})
+end
+local remoteIsFunction=false
+local remoteIsEvent=false
+pcall(function()
+if remote:IsA("RemoteFunction") then
+remoteIsFunction=true
+elseif remote:IsA("RemoteEvent") then
+remoteIsEvent=true
+end
+end)
+local token={}
+local stopped=false
+local connection=nil
+local homeCFrame=myRoot.CFrame
+local savedAnchored=myRoot.Anchored
+local savedAutoRotate=myHum.AutoRotate
+local finish
+local stopFunction
+local function invokeVariant(args)
+if remoteIsFunction then
+return pcall(function()
+return remote:InvokeServer(unpack(args))
+end)
+elseif remoteIsEvent then
+return pcall(function()
+remote:FireServer(unpack(args))
+return nil
+end)
+end
+local callOk,callResult=pcall(function()
+return remote:InvokeServer(unpack(args))
+end)
+if callOk then
+return true,callResult
+end
+return pcall(function()
+remote:FireServer(unpack(args))
+return nil
+end)
+end
+local function placeNear(targetRootPart)
+if not targetRootPart then
+return
+end
+local offset=myRoot.Position-targetRootPart.Position
+offset=Vector3.new(offset.X,0,offset.Z)
+if offset.Magnitude<0.1 then
+offset=Vector3.new(U.arrestStandoff,0,0)
+else
+offset=offset.Unit*U.arrestStandoff
+end
+local position=targetRootPart.Position+offset
+myRoot.CFrame=CFrame.lookAt(position,Vector3.new(targetRootPart.Position.X,position.Y,targetRootPart.Position.Z))
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
+end
+finish=function(restoreMode)
+if stopped then
+return
+end
+stopped=true
+if connection then
+pcall(function()
+connection:Disconnect()
+end)
+connection=nil
+end
+local currentChar=player.Character
+if currentChar==myChar and currentChar.Parent then
+local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
+local currentHum=currentChar:FindFirstChildOfClass("Humanoid")
+if currentRoot then
+pcall(function()
+currentRoot.Anchored=savedAnchored
+currentRoot.CFrame=homeCFrame
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+end
+if currentHum then
+pcall(function()
+currentHum.AutoRotate=savedAutoRotate
+end)
+end
+end
+if U.arrestToken==token then
+U.arrestActive=false
+U.arrestToken=nil
+end
+if U.arrestStop==stopFunction then
+U.arrestStop=nil
+end
+if restoreMode then
+restorePreviousStand()
+end
+end
+stopFunction=function(restoreMode)
+finish(restoreMode~=false)
+end
+U.arrestStop=stopFunction
+U.arrestActive=true
+U.arrestToken=token
+pcall(function()
+myRoot.Anchored=false
+myHum.AutoRotate=false
+end)
+pcall(function()
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+pcall(placeNear,targetRoot)
+connection=RunService.Heartbeat:Connect(function()
+if stopped or U.arrestToken~=token then
+return
+end
+pcall(function()
+if player.Character~=myChar or myRoot.Parent==nil or myHum.Health<=0 then
+return
+end
+local currentRoot=target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+if currentRoot then
+placeNear(currentRoot)
+end
+end)
+end)
+task.spawn(function()
+local ok,err=pcall(function()
+local settleUntil=os.clock()+0.25
+while not stopped and U.arrestToken==token and os.clock()<settleUntil do
+task.wait(0.03)
+local currentRoot=target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+if currentRoot then
+pcall(placeNear,currentRoot)
+end
+end
+if stopped or U.arrestToken~=token then
+return
+end
+local succeeded=false
+local uncertain=false
+for _,variant in ipairs(variants) do
+if stopped or U.arrestToken~=token then
+break
+end
+if U.arrestTargetMarked(target,initialTeam) then
+succeeded=true
+break
+end
+local callOk,result=invokeVariant(variant)
+if callOk then
+if result==true then
+succeeded=true
+break
+end
+if result~=false then
+uncertain=true
+end
+end
+task.wait(0.12)
+if U.arrestTargetMarked(target,initialTeam) then
+succeeded=true
+break
+end
+if remoteIsEvent then
+break
+end
+end
+if stopped or U.arrestToken~=token then
+return
+end
+if not succeeded then
+task.wait(0.2)
+if U.arrestTargetMarked(target,initialTeam) then
+succeeded=true
+end
+end
+if succeeded then
+U.notifyAction("Arrest",target.DisplayName.." arrested",true)
+elseif uncertain then
+U.notifyAction("Arrest","Arrest sent to "..target.DisplayName,true)
+else
+U.notifyAction("Arrest","Could not arrest "..target.DisplayName,false)
+end
+finish(true)
+end)
+if not ok then
+local wasActive=U.arrestToken==token and not stopped
+finish(true)
+if wasActive then
+warn("[Asterion] arrest failed:",err)
+local detail=tostring(err)
+if #detail>90 then
+detail=detail:sub(1,90)
+end
+U.notifyAction("Arrest","Stopped: "..detail,false)
+end
+end
+end)
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -12664,6 +13023,8 @@ elseif command=="fling" then
 U.chatFling(args)
 elseif command=="kill" then
 U.runKillCommand(args or "")
+elseif command=="arrest" then
+U.runArrestCommand(args or "")
 elseif command=="summon" then
 local target=U.findStandPlayer()
 if not target then
