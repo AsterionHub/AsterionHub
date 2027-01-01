@@ -10551,18 +10551,19 @@ end
 end
 end)
 end
-local function triggerbotClick(clickX, clickY, fallbackTool)
+local function triggerbotClick(clickX, clickY, fallbackTool, hold)
+local releaseDelay=tonumber(hold) or 0.03
 if type(mouse1press)=="function" and type(mouse1release)=="function" then
 if pcall(mouse1press) then
 U.triggerbotReleaseMode="release"
-U.triggerbotScheduleRelease(0.03, clickX, clickY)
+U.triggerbotScheduleRelease(releaseDelay, clickX, clickY)
 return true
 end
 end
 if type(mouse1down)=="function" and type(mouse1up)=="function" then
 if pcall(mouse1down) then
 U.triggerbotReleaseMode="up"
-U.triggerbotScheduleRelease(0.03, clickX, clickY)
+U.triggerbotScheduleRelease(releaseDelay, clickX, clickY)
 return true
 end
 end
@@ -10580,7 +10581,7 @@ vim:SendMouseButtonEvent(x, y, 0, true, game, 1)
 end)
 if vimOk then
 U.triggerbotReleaseMode="vim"
-U.triggerbotScheduleRelease(0.03, clickX, clickY)
+U.triggerbotScheduleRelease(releaseDelay, clickX, clickY)
 return true
 end
 local tool=fallbackTool
@@ -12481,6 +12482,7 @@ U.killToken=nil
 U.killStop=nil
 U.killMode=nil
 U.killGunBurstHold=0.1
+U.gkillBurstHold=0.012
 U.gkillBehindDistance=4
 U.gkillMaxTools=8
 U.killGunModRate=0
@@ -13119,6 +13121,14 @@ if not myChar or not myHum or not myRoot or myHum.Health<=0 then
 U.notify(tag,"Character not ready")
 return
 end
+local equippedTool=nil
+if generic then
+equippedTool=U.killEquippedTool()
+if not equippedTool then
+U.notify(tag,"Equip an item first")
+return
+end
+end
 local resumeStand,resumeMode=false,U.standBaseMode or "summon"
 if U.currentStandBaseState then
 resumeStand,resumeMode=U.currentStandBaseState()
@@ -13167,7 +13177,18 @@ myRoot.CFrame=stationaryCFrame
 myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
 end
-local guns=generic and U.gkillTools() or U.killGunTools()
+local guns=nil
+if generic then
+equippedTool=U.killEquippedTool()
+if not equippedTool then
+restorePreviousStand()
+U.notify(tag,"Equip an item first")
+return
+end
+guns={equippedTool}
+else
+guns=U.killGunTools()
+end
 local token={}
 local stopped=false
 local activeTool=guns[1]
@@ -13352,9 +13373,12 @@ return viewport.X*0.5,viewport.Y*0.5
 end
 local function pressShot(gun,part)
 local hold=U.killGunBurstHold or 0.05
+if generic then
+hold=U.gkillBurstHold or 0.012
+end
 local x,y=shootPoint(part)
 if generic then
-local okFire=pcall(triggerbotClick,x,y,gun)
+local okFire=pcall(triggerbotClick,x,y,gun,hold)
 task.wait(hold)
 return okFire
 end
@@ -13437,7 +13461,10 @@ local function canModifyTool(tool)
 if not tool then
 return false
 end
-return not generic
+if not generic then
+return true
+end
+return U.killIsGun and U.killIsGun(tool)==true
 end
 local function equipFromHotbar(tool)
 if not generic or not tool or tool.Parent==myChar then
@@ -13566,6 +13593,7 @@ if currentHum then
 pcall(function()
 currentHum.AutoRotate=savedAutoRotate
 end)
+if not generic then
 if originalTool and originalTool.Parent and originalTool:IsDescendantOf(player) then
 pcall(function()
 currentHum:EquipTool(originalTool)
@@ -13574,6 +13602,7 @@ else
 pcall(function()
 currentHum:UnequipTools()
 end)
+end
 end
 end
 end
@@ -13685,12 +13714,18 @@ break
 end
 if alive() and gun and gun.Parent then
 activeTool=gun
-local okEquip,equipped=pcall(equipGun,gun)
+local okEquip,equipped=true,gun.Parent==myChar
+if not generic then
+okEquip,equipped=pcall(equipGun,gun)
+end
 if okEquip and equipped then
 local reloads=0
 local shots=0
 while not stopped and U.killToken==token and alive() and os.clock()<gunDeadline and shots<U.killMaxShots do
 if gun.Parent~=myChar then
+if generic then
+break
+end
 local okRe,reequipped=pcall(equipGun,gun)
 if not okRe or not reequipped then
 break
@@ -13756,11 +13791,16 @@ if not okTarget then
 break
 end
 spamReload()
-pcall(pressShot,fallbackTool,currentPart)
+if canModifyTool(fallbackTool) then
+pcall(U.killGunModApply,fallbackTool)
+end
+local okShot=pcall(pressShot,fallbackTool,currentPart)
 if not alive() then
 break
 end
-task.wait(0.05)
+if not okShot then
+task.wait(U.gkillBurstHold or 0.012)
+end
 end
 else
 mode="punch"
