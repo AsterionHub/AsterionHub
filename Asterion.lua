@@ -12247,7 +12247,7 @@ local hooksReady=false
 if #guns>0 then
 hooksReady=U.killEnsureAimHooks()
 end
-if #guns>0 and not hooksReady and camera then
+if #guns>0 and camera then
 savedCameraType=camera.CameraType
 savedMouseBehavior=UserInputService.MouseBehavior
 pcall(function()
@@ -12310,7 +12310,7 @@ end
 local function placeStand(targetRootPart)
 local cframe
 if mode=="gun" then
-cframe=CFrame.lookAt(targetRootPart.Position+Vector3.new(0,U.killHoverHeight,0),targetRootPart.Position)
+cframe=CFrame.new(targetRootPart.Position+Vector3.new(0,U.killHoverHeight,0))
 else
 cframe=CFrame.new(targetRootPart.Position-Vector3.new(0,U.killUndergroundDepth,0))*CFrame.Angles(math.rad(90),0,0)
 end
@@ -12480,30 +12480,39 @@ finish(true)
 U.notify("Kill","Target not ready")
 return
 end
-placeStand(initialRoot)
-updateAim(initialPart)
+pcall(placeStand,initialRoot)
+pcall(updateAim,initialPart)
 connection=RunService.Heartbeat:Connect(function()
 if stopped or U.killToken~=token then
 return
 end
+pcall(function()
 local targetRootPart,targetPart=currentTarget()
 if not targetRootPart or not targetPart then
 return
 end
 placeStand(targetRootPart)
 updateAim(targetPart)
-if mode=="gun" and not hooksReady and camera then
-camera.CFrame=CFrame.lookAt(myRoot.Position+Vector3.new(0,1.5,0),targetPart.Position)
+if mode=="gun" and camera then
+camera.CFrame=CFrame.lookAt(myRoot.Position+Vector3.new(0,1.5,3),targetPart.Position)
 end
+end)
 end)
 U.notifyAction("Kill",target.DisplayName..(#guns>0 and " (guns)" or " (punch)"),true)
 task.spawn(function()
 local ok,err=pcall(function()
 local function alive()
-return currentTarget()~=nil
+local ok,root=pcall(currentTarget)
+return ok and root~=nil
 end
 local deadline=os.clock()+U.killDuration
 local gunDeadline=deadline-U.killGunPhaseReserve
+local killFail=nil
+local function noteFail(step,err)
+if not killFail then
+killFail=tostring(step)..": "..tostring(err)
+end
+end
 local function equipGun(gun)
 if gun.Parent==myChar then
 return true
@@ -12522,12 +12531,19 @@ end
 if gun.Parent~=myChar then
 return false
 end
-local equipTime=tonumber(gun:GetAttribute("EquipTime")) or 0.15
+local okEq,eqValue=pcall(function()
+return gun:GetAttribute("EquipTime")
+end)
+local equipTime=okEq and tonumber(eqValue) or 0.15
 task.wait(math.clamp(equipTime,0.05,0.5))
 return true
 end
 local function reloadGun(gun)
-if gun:GetAttribute("IsReloading")==true then
+local isReloading=false
+pcall(function()
+isReloading=gun:GetAttribute("IsReloading")==true
+end)
+if isReloading then
 return
 end
 pressKey(Enum.KeyCode.R,0.05)
@@ -12537,7 +12553,11 @@ task.wait(0.08)
 if not alive() then
 return
 end
-local empty,reloading,known=U.killGunAmmoState(gun)
+local okAmmo,empty,reloading,known=pcall(U.killGunAmmoState,gun)
+if not okAmmo then
+noteFail("reload",empty)
+return
+end
 if not known then
 return
 end
@@ -12550,20 +12570,32 @@ if mode=="gun" then
 for _,gun in ipairs(guns) do
 if alive() and os.clock()<gunDeadline and gun.Parent then
 activeGun=gun
-if equipGun(gun) then
+local okEquip,equipped=pcall(equipGun,gun)
+if not okEquip then
+noteFail("equip",equipped)
+end
+if okEquip and equipped then
 local reloads=0
 local shots=0
 while alive() and os.clock()<gunDeadline and shots<U.killMaxShots do
 if gun.Parent~=myChar then
-if not equipGun(gun) then
+local okRe,reequipped=pcall(equipGun,gun)
+if not okRe or not reequipped then
 break
 end
 end
-local targetRootPart,targetPart=currentTarget()
-if not targetRootPart or not targetPart then
+local okTarget,targetRootPart,targetPart=pcall(currentTarget)
+if not okTarget or not targetRootPart or not targetPart then
+if not okTarget then
+noteFail("target",targetRootPart)
+end
 break
 end
-local empty,reloading,known=U.killGunAmmoState(gun)
+local okAmmo,empty,reloading,known=pcall(U.killGunAmmoState,gun)
+if not okAmmo then
+noteFail("ammo",empty)
+empty,reloading,known=false,false,false
+end
 if reloading then
 task.wait(0.08)
 elseif empty then
@@ -12571,19 +12603,28 @@ if reloads>=U.killMaxReloads then
 break
 end
 reloads=reloads+1
-reloadGun(gun)
-local stillEmpty=U.killGunAmmoState(gun)
-if stillEmpty then
+pcall(reloadGun,gun)
+local okStill,stillEmpty=pcall(U.killGunAmmoState,gun)
+if okStill and stillEmpty then
 break
 end
 else
-aimAt(targetPart)
-clickAt(targetPart)
+local okAim,aimErr=pcall(aimAt,targetPart)
+if not okAim then
+noteFail("aim",aimErr)
+end
+local okClick,clickErr=pcall(clickAt,targetPart)
+if not okClick then
+noteFail("click",clickErr)
+end
 pcall(function()
 gun:Activate()
 end)
 shots=shots+1
-local fireRate=tonumber(gun:GetAttribute("FireRate")) or 0.12
+local okRate,rateValue=pcall(function()
+return gun:GetAttribute("FireRate")
+end)
+local fireRate=okRate and tonumber(rateValue) or 0.12
 task.wait(math.clamp(fireRate,0.05,0.5))
 end
 end
@@ -12604,8 +12645,11 @@ end)
 task.wait(0.12)
 local nextPunch=0
 while alive() and os.clock()<deadline do
-local targetRootPart,targetPart=currentTarget()
-if not targetRootPart or not targetPart then
+local okTarget,targetRootPart,targetPart=pcall(currentTarget)
+if not okTarget or not targetRootPart or not targetPart then
+if not okTarget then
+noteFail("target",targetRootPart)
+end
 break
 end
 local now=os.clock()
@@ -12631,6 +12675,12 @@ elseif player.Character~=myChar or myHum.Parent==nil or myHum.Health<=0 then
 U.notifyAction("Kill","Stand lost",false)
 elseif target.Parent==nil or target.Character~=targetChar then
 U.notifyAction("Kill","Target lost",false)
+elseif killFail then
+local detail=tostring(killFail)
+if #detail>85 then
+detail=detail:sub(1,85)
+end
+U.notifyAction("Kill","Fail: "..detail,false)
 else
 U.notifyAction("Kill","Could not kill "..target.DisplayName,false)
 end
