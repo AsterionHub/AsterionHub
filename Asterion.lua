@@ -12276,6 +12276,7 @@ U.killToken=nil
 U.killStop=nil
 U.killMode=nil
 U.killGunBurstHold=0.1
+U.gkillBehindDistance=4
 U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
@@ -13026,7 +13027,20 @@ end
 local function placeStand(targetRootPart)
 local cframe
 if mode=="gun" then
+if generic then
+local targetPos=targetRootPart.Position
+local flatLook=targetRootPart.CFrame.LookVector
+flatLook=Vector3.new(flatLook.X,0,flatLook.Z)
+if flatLook.Magnitude<0.001 then
+flatLook=Vector3.new(0,0,-1)
+else
+flatLook=flatLook.Unit
+end
+local standPos=targetPos-flatLook*(U.gkillBehindDistance or 4)
+cframe=CFrame.lookAt(standPos,targetPos)
+else
 cframe=CFrame.new(targetRootPart.Position+Vector3.new(0,U.killHoverHeight,0))
+end
 else
 cframe=CFrame.new(targetRootPart.Position-Vector3.new(0,U.killUndergroundDepth,0))*CFrame.Angles(math.rad(90),0,0)
 end
@@ -13051,6 +13065,12 @@ cam.CameraType=Enum.CameraType.Scriptable
 end
 end)
 local camPos=myRoot.Position+Vector3.new(0,1.5,3)
+if generic then
+local look=myRoot.CFrame and myRoot.CFrame.LookVector
+if look and look.Magnitude>0.001 then
+camPos=myRoot.Position+Vector3.new(0,1.5,0)-look.Unit*3
+end
+end
 cam.CFrame=CFrame.lookAt(camPos,part.Position)
 pcall(function()
 UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
