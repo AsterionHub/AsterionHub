@@ -17,6 +17,7 @@ U.CAC_PLACE_ID=7041939546
 U.inCacGame=game.PlaceId==U.CAC_PLACE_ID
 U.PRISON_PLACE_ID=155615604
 U.inPrisonGame=game.PlaceId==U.PRISON_PLACE_ID
+U.forcePrisonCommands=false
 if type(getgenv)=="function" then
 pcall(function()
 local env=getgenv()
@@ -752,22 +753,21 @@ U.standCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float/unfloat", "Float under user / stop floating" },
-{ "save/unsave", "Lift the user high in the sky / bring them back" },
+{ "float [speed] [player]", "Float under user or lift a named player" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
+{ "sentry", "Auto-kill stand user attackers / rerun stops" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
 { "reset", "Force reset your character" },
+{ "prisonlifecommands", "Unlock Prison Life commands in any game" },
+{ "armory", "Gather the free guns from the prison armory" },
+{ "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" },
+{ "taze <player>", "Shoot a target with the stand's Taser (Guards)" },
+{ "team <name>", "Switch team, then re-summon or re-vanish" },
+{ "heal", "Grab food from the cafeteria and eat it" },
 }
-if U.inPrisonGame then
-table.insert(U.standCommandDefs, { "armory", "Gather the free guns from the prison armory" })
-table.insert(U.standCommandDefs, { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" })
-table.insert(U.standCommandDefs, { "taze <player>", "Shoot a target with the stand's Taser (Guards)" })
-table.insert(U.standCommandDefs, { "team <name>", "Switch team, then re-summon or re-vanish" })
-table.insert(U.standCommandDefs, { "heal", "Grab food from the cafeteria and eat it" })
-end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
 table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
@@ -2538,6 +2538,7 @@ local lines={
 "aimlockpart=" .. tostring(U.aimlockPart),
 "uiscale=" .. tostring(U.uiScaleValue),
 "prefix=" .. tostring(U.chatPrefix),
+"prisoncommands=" .. (U.forcePrisonCommands and "1" or "0"),
 "standuser=" .. tostring(U.standUsername),
 "standprefix=" .. tostring(U.standPrefix),
 "triggerbot=" .. (U.triggerbotEnabled and "1" or "0"),
@@ -2663,6 +2664,8 @@ elseif key=="standprefix" then
 if #value >=1 and #value <=2 and not value:match("%s") then
 U.standPrefix=value
 end
+elseif key=="prisoncommands" then
+U.forcePrisonCommands=value=="1"
 elseif key=="triggerbot" then
 U.triggerbotEnabled=value=="1"
 elseif key=="triggerbotdelay" then
@@ -5765,6 +5768,12 @@ U.floatSavedAutoRotate=nil
 U.floatSpeed=4
 U.floatResumeStand=false
 U.floatResumeMode=nil
+U.floatLiftTarget=nil
+U.floatBaseX=0
+U.floatBaseZ=0
+U.floatY=0
+U.floatRotation=CFrame.new().Rotation
+U.floatLastTime=0
 local FLOAT_START_OFFSET=5
 local function currentStandBaseState()
 local wanted=U.standModeWanted==true
@@ -5802,6 +5811,7 @@ U.floatHumanoid=nil
 U.floatSavedAutoRotate=nil
 U.floatResumeStand=false
 U.floatResumeMode=nil
+U.floatLiftTarget=nil
 end
 U.stopFloat=stopFloat
 local function startFloat(target)
@@ -5831,6 +5841,7 @@ U.stopAnnoy()
 end
 U.floatResumeStand=resumeStand
 U.floatResumeMode=resumeMode
+U.floatLiftTarget=nil
 U.standModeWanted=false
 U.setOrbitPanelOpen(false)
 U.floatRoot=myRoot
@@ -5939,6 +5950,106 @@ U.floatConnection=RunService.Heartbeat:Connect(function()
 follow()
 end)
 follow()
+end
+local function startFloatLift(target)
+if not target or target.Parent==nil then
+return false
+end
+local character=target.Character
+local root=character and character:FindFirstChild("HumanoidRootPart")
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+if not character or not root or not humanoid or humanoid.Health<=0 then
+return false
+end
+if target==player and U.stopAllStandTasks then
+U.stopAllStandTasks()
+else
+stopFloat()
+end
+if U.skyStop then
+pcall(U.skyStop,false)
+end
+U.floatResumeStand=false
+U.floatResumeMode=nil
+U.floatLiftTarget=target
+U.floatRoot=root
+U.floatHome=root.CFrame
+U.floatWasAnchored=root.Anchored
+U.floatHumanoid=humanoid
+U.floatSavedAutoRotate=humanoid.AutoRotate
+pcall(function()
+humanoid.AutoRotate=false
+end)
+U.floatBaseX=root.Position.X
+U.floatBaseZ=root.Position.Z
+U.floatY=root.Position.Y
+U.floatRotation=root.CFrame.Rotation
+U.floatLastTime=os.clock()
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+local function bindRoot(newCharacter, newRoot, newHumanoid, now)
+local oldHumanoid=U.floatHumanoid
+if oldHumanoid and oldHumanoid.Parent and U.floatSavedAutoRotate ~=nil then
+pcall(function()
+oldHumanoid.AutoRotate=U.floatSavedAutoRotate
+end)
+end
+U.floatRoot=newRoot
+U.floatHome=newRoot.CFrame
+U.floatWasAnchored=newRoot.Anchored
+U.floatHumanoid=newHumanoid
+U.floatSavedAutoRotate=newHumanoid.AutoRotate
+pcall(function()
+newHumanoid.AutoRotate=false
+end)
+U.floatBaseX=newRoot.Position.X
+U.floatBaseZ=newRoot.Position.Z
+U.floatY=newRoot.Position.Y
+U.floatRotation=newRoot.CFrame.Rotation
+U.floatLastTime=now
+newRoot.Anchored=false
+newRoot.AssemblyLinearVelocity=Vector3.zero
+newRoot.AssemblyAngularVelocity=Vector3.zero
+end
+local function stepLift()
+if not U.floatConnection then
+return
+end
+local currentTarget=U.floatLiftTarget
+if not currentTarget or currentTarget.Parent==nil then
+stopFloat()
+return
+end
+local currentCharacter=currentTarget.Character
+local currentRoot=currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
+local currentHumanoid=currentCharacter and currentCharacter:FindFirstChildOfClass("Humanoid")
+if not currentCharacter or not currentRoot or not currentHumanoid or currentHumanoid.Health<=0 then
+stopFloat()
+U.notify("Float","Ended")
+return
+end
+local now=os.clock()
+if currentRoot~=U.floatRoot then
+bindRoot(currentCharacter, currentRoot, currentHumanoid, now)
+now=os.clock()
+end
+local dt=now - (U.floatLastTime or now)
+U.floatLastTime=now
+if dt < 0 then
+dt=0
+elseif dt > 0.1 then
+dt=0.1
+end
+U.floatY=(U.floatY or currentRoot.Position.Y) + dt * U.floatSpeed
+currentRoot.Anchored=false
+currentRoot.CFrame=CFrame.new(U.floatBaseX, U.floatY, U.floatBaseZ) * U.floatRotation
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end
+U.floatConnection=RunService.Heartbeat:Connect(stepLift)
+stepLift()
+return U.floatConnection~=nil
 end
 U.annoyConnection=nil
 U.annoyRoot=nil
@@ -10560,28 +10671,26 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
-p .. "float [speed]  —  float under the stand user; number sets rise speed",
+p .. "float [speed] [player]  —  float under the stand user, or lift a named player",
 p .. "unfloat  —  stop floating",
-p .. "save [player]  —  lift the user high in the sky until unsave",
-p .. "unsave  —  stop saving and bring them back",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
 p .. "protect [studs]  —  fling players near the stand user; no arg toggles",
 p .. "unprotect  —  turn protect off",
+p .. "sentry  —  auto-kill players who attack the stand user; rerun stops",
 p .. "spin [speed]  —  spin the stand while idle; spin <number> sets turns/sec",
 p .. "dance  —  run /e dance every 2 seconds",
 p .. "rejoin  —  rejoin the server",
 p .. "reset  —  force reset your character",
+p .. "prisonlifecommands [on|off]  —  unlock Prison Life commands in any game",
+p .. "armory  —  gather the free guns from the prison armory",
+p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)",
+p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)",
+p .. "team <name>  —  switch team and re-summon or re-vanish",
+p .. "heal  —  grab food from the cafeteria and eat it",
 p .. "prefix  —  show the current prefix",
 p .. "prefix set <char>  —  change the chat prefix",
 }, "\n")
-if U.inPrisonGame then
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather the free guns from the prison armory"
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)"
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)"
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "team <name>  —  switch team and re-summon or re-vanish"
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "heal  —  grab food from the cafeteria and eat it"
-end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
 if U.inFlingGame then
@@ -11069,9 +11178,6 @@ end
 if U.armoryStop then
 U.armoryStop(true)
 end
-if U.saveStop then
-U.saveStop(false)
-end
 if U.skyStop then
 U.skyStop(false)
 end
@@ -11138,11 +11244,15 @@ end
 U.protectEnabled=false
 U.protectDistance=5
 U.protectCooldowns={}
+U.sentryEnabled=false
 U.spinLastTime=os.clock()
 U.spinConnection=RunService.Heartbeat:Connect(function()
 local now=os.clock()
 if U.protectEnabled then
 	U.protectStep(now)
+end
+if U.sentryEnabled then
+	U.sentryStep(now)
 end
 local dt=now - U.spinLastTime
 U.spinLastTime=now
@@ -11534,8 +11644,8 @@ add(player:FindFirstChildOfClass("Backpack"))
 return owned
 end
 U.runArmoryCommand=function()
-if not U.inPrisonGame then
-U.notifyAction("Armory","Only available in Prison Life",false)
+if not (U.inPrisonGame or U.forcePrisonCommands==true) then
+U.notifyAction("Armory","Run prisonlifecommands first",false)
 return
 end
 if U.armoryActive then
@@ -12080,7 +12190,7 @@ end
 end
 return empty,reloading,known
 end
-U.passiveReloadEnabled=U.inPrisonGame
+U.passiveReloadEnabled=(U.inPrisonGame or U.forcePrisonCommands==true)
 U.passiveReloadInterval=0.4
 U.passiveReloadBusy=false
 U.passiveReloadGeneration=0
@@ -12132,10 +12242,10 @@ end
 return true
 end
 U.passiveReloadTasksActive=function()
-if U.killActive or U.tazeActive or U.arrestActive or U.armoryActive or U.teamActive or U.healActive or U.saveActive or U.skyActive or U.wgotoActive or U.flyEnabled or U.selfFlingActive or U.flingActive then
+if U.killActive or U.tazeActive or U.arrestActive or U.armoryActive or U.teamActive or U.healActive or U.skyActive or U.wgotoActive or U.flyEnabled or U.selfFlingActive or U.flingActive then
 return true
 end
-if U.flingRoot~=nil or U.orbitConnection~=nil or U.floatConnection~=nil or U.saveTargetRoot~=nil or U.flingCleanup~=nil then
+if U.flingRoot~=nil or U.orbitConnection~=nil or U.floatConnection~=nil or U.flingCleanup~=nil then
 return true
 end
 return false
@@ -12371,15 +12481,23 @@ U.passiveReloadRetry[target]=os.clock()+3
 end
 return true
 end
-if U.passiveReloadEnabled then
+U.passiveReloadLoopStarted=false
+U.ensurePassiveReloadLoop=function()
+if U.passiveReloadLoopStarted then
+return
+end
+U.passiveReloadLoopStarted=true
 task.spawn(function()
-while U.passiveReloadEnabled do
+while true do
 task.wait(U.passiveReloadInterval)
-if U.inPrisonGame then
+if U.passiveReloadEnabled and (U.inPrisonGame or U.forcePrisonCommands) then
 pcall(U.passiveReloadTick)
 end
 end
 end)
+end
+if U.passiveReloadEnabled then
+U.ensurePassiveReloadLoop()
 end
 U.killInputDrivers=nil
 U.killInputDriversAt=0
@@ -13035,6 +13153,88 @@ return remote,false
 end
 return nil,false
 end
+U.arrestFindTool=function()
+local found=nil
+local function scan(container)
+if found or not container then
+return
+end
+local ok,children=pcall(function()
+return container:GetChildren()
+end)
+if not ok or type(children)~="table" then
+return
+end
+for _,child in ipairs(children) do
+local name=""
+pcall(function()
+name=tostring(child.Name or "")
+end)
+local lower=name:lower()
+if lower:find("handcuff",1,true) or lower:find("cuff",1,true) then
+found=child
+return
+end
+end
+end
+scan(player.Character)
+local okBackpack,backpack=pcall(function()
+return player:FindFirstChildOfClass("Backpack")
+end)
+if okBackpack then
+scan(backpack)
+end
+return found
+end
+U.arrestEligibility=function(target,character)
+if not target or not character then
+return false,"Target not ready"
+end
+local hasForceField=false
+pcall(function()
+hasForceField=character:FindFirstChildOfClass("ForceField")~=nil
+end)
+if hasForceField then
+return false,"Target has a forcefield"
+end
+local teamName=""
+pcall(function()
+if target.Team then
+teamName=tostring(target.Team.Name)
+end
+end)
+if teamName=="Guards" then
+return false,"Cannot arrest a Guard"
+end
+if teamName=="Criminals" then
+return true,""
+end
+if teamName=="Inmates" then
+local attrs={}
+pcall(function()
+local ok,value=pcall(function()
+return character:GetAttributes()
+end)
+if ok and type(value)=="table" then
+attrs=value
+end
+end)
+local hostile=attrs.Hostile==true
+local tased=attrs.Tased==true
+local trespassing=attrs.Trespassing==true
+if hostile and tased then
+return true,""
+end
+if not hostile and trespassing then
+return true,""
+end
+if hostile then
+return false,"Inmate must be tased first"
+end
+return false,"Inmate is not trespassing"
+end
+return false,"Target is not arrestable"
+end
 U.arrestTargetMarked=function(target,initialTeam)
 if not target then
 return false
@@ -13059,8 +13259,8 @@ if raw=="" then
 U.notify("Arrest","Usage: arrest <player>")
 return
 end
-if not U.inPrisonGame then
-U.notify("Arrest","Only available in Prison Life")
+if not (U.inPrisonGame or U.forcePrisonCommands==true) then
+U.notify("Arrest","Run prisonlifecommands first")
 return
 end
 local myTeam=nil
@@ -13135,6 +13335,12 @@ restorePreviousStand()
 U.notify("Arrest","Target not ready")
 return
 end
+local eligible,reason=U.arrestEligibility(target,targetChar)
+if not eligible then
+restorePreviousStand()
+U.notify("Arrest",reason)
+return
+end
 remote,modern=U.arrestFindRemote()
 if not remote then
 restorePreviousStand()
@@ -13179,8 +13385,48 @@ local connection=nil
 local homeCFrame=myRoot.CFrame
 local savedAnchored=myRoot.Anchored
 local savedAutoRotate=myHum.AutoRotate
+local originalTool=nil
+for _,child in ipairs(myChar:GetChildren()) do
+local okTool,isTool=pcall(function()
+return child:IsA("Tool")
+end)
+if okTool and isTool then
+originalTool=child
+break
+end
+end
+local cuffTool=U.arrestFindTool()
 local finish
 local stopFunction
+local function equipCuffs()
+if not cuffTool then
+return false
+end
+if cuffTool.Parent==myChar then
+return true
+end
+pcall(function()
+myHum:UnequipTools()
+end)
+task.wait(0.05)
+pcall(function()
+myHum:EquipTool(cuffTool)
+end)
+if cuffTool.Parent~=myChar then
+pcall(function()
+cuffTool.Parent=myChar
+end)
+end
+local waitUntil=os.clock()+0.5
+while not stopped and U.arrestToken==token and os.clock()<waitUntil and cuffTool.Parent~=myChar do
+task.wait(0.03)
+end
+if cuffTool.Parent~=myChar then
+return false
+end
+task.wait(0.08)
+return true
+end
 local function invokeVariant(args)
 if remoteIsFunction then
 return pcall(function()
@@ -13251,6 +13497,15 @@ if currentHum then
 pcall(function()
 currentHum.AutoRotate=savedAutoRotate
 end)
+if originalTool and originalTool.Parent and originalTool:IsDescendantOf(player) then
+pcall(function()
+currentHum:EquipTool(originalTool)
+end)
+elseif cuffTool and cuffTool.Parent==myChar then
+pcall(function()
+currentHum:UnequipTools()
+end)
+end
 end
 end
 if U.arrestToken==token then
@@ -13295,7 +13550,7 @@ end)
 end)
 task.spawn(function()
 local ok,err=pcall(function()
-local settleUntil=os.clock()+0.25
+local settleUntil=os.clock()+0.35
 while not stopped and U.arrestToken==token and os.clock()<settleUntil do
 task.wait(0.03)
 local currentRoot=target.Character and target.Character:FindFirstChild("HumanoidRootPart")
@@ -13306,8 +13561,14 @@ end
 if stopped or U.arrestToken~=token then
 return
 end
+pcall(equipCuffs)
 local succeeded=false
 local uncertain=false
+local cycles=remoteIsEvent and 1 or 4
+for _=1,cycles do
+if stopped or U.arrestToken~=token or succeeded then
+break
+end
 for _,variant in ipairs(variants) do
 if stopped or U.arrestToken~=token then
 break
@@ -13316,6 +13577,11 @@ if U.arrestTargetMarked(target,initialTeam) then
 succeeded=true
 break
 end
+local currentRoot=target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+if currentRoot then
+pcall(placeNear,currentRoot)
+end
+pcall(equipCuffs)
 local callOk,result=invokeVariant(variant)
 if callOk then
 if result==true then
@@ -13326,13 +13592,14 @@ if result~=false then
 uncertain=true
 end
 end
-task.wait(0.12)
+task.wait(0.1)
 if U.arrestTargetMarked(target,initialTeam) then
 succeeded=true
 break
 end
 if remoteIsEvent then
 break
+end
 end
 end
 if stopped or U.arrestToken~=token then
@@ -13438,8 +13705,8 @@ if raw=="" then
 U.notify("Taze","Usage: taze <player>")
 return
 end
-if not U.inPrisonGame then
-U.notify("Taze","Only available in Prison Life")
+if not (U.inPrisonGame or U.forcePrisonCommands==true) then
+U.notify("Taze","Run prisonlifecommands first")
 return
 end
 local myTeam=nil
@@ -14412,8 +14679,8 @@ end
 return fired
 end
 U.runHealCommand=function()
-if not U.inPrisonGame then
-U.notifyAction("Heal","Only available in Prison Life",false)
+if not (U.inPrisonGame or U.forcePrisonCommands==true) then
+U.notifyAction("Heal","Run prisonlifecommands first",false)
 return
 end
 if U.healActive then
@@ -14952,8 +15219,8 @@ if raw=="" then
 U.notify("Team","Usage: team <Guards|Inmates>")
 return
 end
-if not U.inPrisonGame then
-U.notify("Team","Only available in Prison Life")
+if not (U.inPrisonGame or U.forcePrisonCommands==true) then
+U.notify("Team","Run prisonlifecommands first")
 return
 end
 local team,err=U.teamResolve(raw)
@@ -15128,6 +15395,29 @@ end
 end
 end)
 end
+U.runPrisonLifeCommandsCommand=function(args)
+local raw=(args or ""):match("^%s*(.-)%s*$"):lower()
+local enable
+if raw=="" or raw=="on" or raw=="1" or raw=="enable" then
+enable=true
+elseif raw=="off" or raw=="0" or raw=="disable" then
+enable=false
+else
+U.notifyAction("Prison Life Commands","Usage: prisonlifecommands [on|off]",false)
+return
+end
+U.forcePrisonCommands=enable
+if enable then
+U.passiveReloadEnabled=true
+else
+U.passiveReloadEnabled=U.inPrisonGame==true
+end
+if U.ensurePassiveReloadLoop then
+U.ensurePassiveReloadLoop()
+end
+saveSettings()
+U.notifyAction("Prison Life Commands",enable and "Unlocked in any game" or "Locked outside Prison Life",enable)
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -15171,15 +15461,6 @@ U.notify("FSummon", "Could not summon")
 end
 elseif command=="unprotect" then
 U.runProtectCommand("off")
-elseif command=="save" then
-U.runSaveCommand(args or "")
-elseif command=="unsave" then
-if U.saveActive then
-U.finishSave(true)
-U.notify("Save", "Off")
-else
-U.notify("Save", "Not saved")
-end
 elseif command=="vanish" then
 local target=U.findStandPlayer()
 if not target then
@@ -15224,35 +15505,83 @@ if rawLower=="off" or rawLower=="stop" or rawLower=="0" then
 U.notify("Float", "Use unfloat to stop floating")
 return
 end
-local target=U.findStandPlayer()
+local target=nil
+local liftMode=false
+local speed=nil
+if raw=="" then
+if U.floatConnection then
+U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
+return
+end
+target=U.findStandPlayer()
 if not target then
 U.notify("Float", "Stand user not in server")
 return
 end
-if raw=="" then
-if U.floatConnection then
-U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
 else
-startFloat(target)
+local first, rest=raw:match("^(%S+)%s*(.-)%s*$")
+local parsedSpeed=tonumber(first)
+if parsedSpeed ~=nil then
+if parsedSpeed ~=parsedSpeed or parsedSpeed <=0 or parsedSpeed==math.huge then
+U.notify("Float", "Usage: float [speed] [player]")
+return
+end
+speed=parsedSpeed
+rest=(rest or ""):match("^%s*(.-)%s*$") or ""
+if rest=="" then
 if U.floatConnection then
-U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
-end
-end
-return
-end
-local speed=tonumber(raw)
-if not speed or speed ~=speed or speed <=0 or speed==math.huge then
-U.notify("Float", "Usage: float [speed]")
-return
-end
 U.floatSpeed=speed
-if U.floatConnection then
 U.notify(string.format("Float speed %g studs/sec", speed), true)
+return
+end
+target=U.findStandPlayer()
+if not target then
+U.notify("Float", "Stand user not in server")
+return
+end
+liftMode=false
 else
+if rest:lower()=="me" or rest:lower()=="self" then
+target=player
+else
+target=U.matchPlayerQuery(rest)
+end
+if not target then
+U.notify("Float", "No player matching "..rest)
+return
+end
+liftMode=true
+end
+else
+if rawLower=="me" or rawLower=="self" then
+target=player
+else
+target=U.matchPlayerQuery(raw)
+end
+if not target then
+U.notify("Float", "No player matching "..raw)
+return
+end
+liftMode=true
+end
+end
+if liftMode then
+if speed ~=nil then
+U.floatSpeed=speed
+end
+if startFloatLift(target) then
+U.notify("Float "..target.DisplayName..string.format(" %g studs/sec", U.floatSpeed), true)
+else
+U.notify("Float", "Character not ready")
+end
+return
+end
+if speed ~=nil then
+U.floatSpeed=speed
+end
 startFloat(target)
 if U.floatConnection then
-U.notify(string.format("Float on %g studs/sec", speed), true)
-end
+U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
 end
 elseif command=="unfloat" then
 if U.floatConnection then
@@ -15351,6 +15680,8 @@ doForceJump(humanoid, root, Enum.HumanoidStateType.Running)
 end
 end
 U.notify("Dance", enable and "On" or "Off")
+elseif command=="prisonlifecommands" then
+U.runPrisonLifeCommandsCommand(args or "")
 elseif command=="armory" then
 U.runArmoryCommand()
 elseif command=="equip" then
@@ -15391,6 +15722,7 @@ end
 end
 U.runChatCommand=function(command, args, stand)
 if command=="protect" then U.runProtectCommand(args or "") return end
+if command=="sentry" then U.runSentryCommand(args or "") return end
 if command=="sky" then U.runSkyCommand(args or "") return end
 if command ~="fannoy" then
 U.runChatCommandCore(command, args, stand)
@@ -15485,6 +15817,10 @@ return
 end
 if false and plainCommand and plainCommand:lower()=="reset" then
 U.chatReset()
+return
+end
+if plainCommand and plainCommand:lower()=="prisonlifecommands" then
+U.runChatCommand("prisonlifecommands", plainArgs or "", false)
 return
 end
 local prefix=U.chatPrefix
@@ -15620,6 +15956,376 @@ U.runProtectCommand=function(args)
 		U.protectCooldowns={}
 		U.notify(string.format("Protect %g studs", U.protectDistance), true)
 	end
+end
+U.sentryEnabled=false
+U.sentryCooldown=2.5
+U.sentryMeleeRange=20
+U.sentryShotPad=3
+U.sentryGunOriginRadius=15
+U.sentryMeleeDelay=0.12
+U.sentryUser=nil
+U.sentryCharConnection=nil
+U.sentryHealthConnection=nil
+U.sentryReplicateConnection=nil
+U.sentryLastHealth=nil
+U.sentryLastGunHit=-math.huge
+U.sentryPending={}
+U.sentryQueued={}
+U.sentryCooldowns={}
+U.sentryIsPoint=function(value)
+if value==nil then
+return false
+end
+local ok,x,y,z=pcall(function()
+return value.X,value.Y,value.Z
+end)
+return ok and type(x)=="number" and type(y)=="number" and type(z)=="number"
+end
+U.sentryDisconnectHealth=function()
+if U.sentryHealthConnection then
+pcall(function()
+U.sentryHealthConnection:Disconnect()
+end)
+U.sentryHealthConnection=nil
+end
+end
+U.sentryDisconnectUser=function()
+if U.sentryCharConnection then
+pcall(function()
+U.sentryCharConnection:Disconnect()
+end)
+U.sentryCharConnection=nil
+end
+U.sentryDisconnectHealth()
+U.sentryUser=nil
+U.sentryLastHealth=nil
+end
+U.sentryBindHealth=function(user,character)
+U.sentryDisconnectHealth()
+if not U.sentryEnabled or U.sentryUser~=user or not character then
+return
+end
+local humanoid=character:FindFirstChildOfClass("Humanoid")
+if not humanoid then
+return
+end
+U.sentryLastHealth=tonumber(humanoid.Health) or 0
+local signal=humanoid.HealthChanged
+if signal and signal.Connect then
+U.sentryHealthConnection=signal:Connect(function(newHealth)
+if not U.sentryEnabled or U.sentryUser~=user or user.Character~=character then
+return
+end
+local health=tonumber(newHealth)
+if health==nil then
+pcall(function()
+health=tonumber(humanoid.Health)
+end)
+end
+if health==nil then
+return
+end
+local last=U.sentryLastHealth or health
+U.sentryLastHealth=health
+if health<last-0.01 then
+U.sentryOnDamage(user,character,humanoid,last-health)
+end
+end)
+end
+end
+U.sentryBindUser=function(user)
+if U.sentryUser==user then
+return
+end
+U.sentryDisconnectUser()
+U.sentryUser=user
+if not user or not U.sentryEnabled then
+return
+end
+local added=user.CharacterAdded
+if added and added.Connect then
+U.sentryCharConnection=added:Connect(function(character)
+if not U.sentryEnabled or U.sentryUser~=user then
+return
+end
+U.sentryBindHealth(user,character)
+end)
+end
+U.sentryBindHealth(user,user.Character)
+end
+U.sentryBindReplicate=function()
+if U.sentryReplicateConnection then
+return
+end
+local okReplicated,replicated=pcall(function()
+return game:GetService("ReplicatedStorage")
+end)
+if not okReplicated or not replicated then
+return
+end
+local gunRemotes=replicated:FindFirstChild("GunRemotes")
+local event=gunRemotes and gunRemotes:FindFirstChild("ReplicateEvent")
+local signal=event and event.OnClientEvent
+if signal and signal.Connect then
+U.sentryReplicateConnection=signal:Connect(function(list)
+U.sentryOnReplicate(list,os.clock())
+end)
+end
+end
+U.sentryEnqueue=function(other,reason,now)
+if not U.sentryEnabled or not other or other==player or other==U.sentryUser or not other.Parent then
+return
+end
+now=now or os.clock()
+local readyAt=U.sentryCooldowns[other]
+if readyAt and now<readyAt then
+return
+end
+if U.sentryQueued[other] then
+return
+end
+U.sentryCooldowns[other]=now+U.sentryCooldown
+U.sentryQueued[other]=true
+U.sentryPending[#U.sentryPending+1]=other
+end
+U.sentryPartNearPoint=function(character,point,pad)
+local ok,descendants=pcall(function()
+return character:GetDescendants()
+end)
+if not ok or type(descendants)~="table" then
+local root=character:FindFirstChild("HumanoidRootPart")
+local pos=root and root.Position
+return pos~=nil and U.sentryIsPoint(pos) and (pos-point).Magnitude<=pad
+end
+for _,part in ipairs(descendants) do
+local okBase,isBase=pcall(function()
+return part:IsA("BasePart")
+end)
+if okBase and isBase then
+local pos=part.Position
+if U.sentryIsPoint(pos) then
+local radius=pad
+local size=part.Size
+if size and tonumber(size.X) and tonumber(size.Y) and tonumber(size.Z) then
+local half=math.max(size.X,size.Y,size.Z)*0.5
+if half+0.8>radius then
+radius=half+0.8
+end
+end
+if (pos-point).Magnitude<=radius then
+return true
+end
+end
+end
+end
+return false
+end
+U.sentryFindShooter=function(origin)
+local best=nil
+local bestDistance=math.huge
+for _,other in ipairs(Players:GetPlayers()) do
+local character=other.Character
+local head=character and (character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart"))
+local pos=head and head.Position
+if U.sentryIsPoint(pos) then
+local distance=(pos-origin).Magnitude
+if distance<=U.sentryGunOriginRadius and distance<bestDistance then
+best=other
+bestDistance=distance
+end
+end
+end
+if not best or best==player or best==U.sentryUser then
+return nil
+end
+return best
+end
+U.sentryOnReplicate=function(list,now)
+if not U.sentryEnabled or type(list)~="table" then
+return
+end
+local user=U.findStandPlayer()
+if not user or user==player then
+return
+end
+local character=user.Character
+if not character then
+return
+end
+local humanoid=character:FindFirstChildOfClass("Humanoid")
+if humanoid and (tonumber(humanoid.Health) or 0)<=0 then
+return
+end
+for _,entry in ipairs(list) do
+if type(entry)=="table" then
+local origin=entry[1]
+local hit=entry[2]
+if U.sentryIsPoint(origin) and U.sentryIsPoint(hit) then
+if U.sentryPartNearPoint(character,hit,U.sentryShotPad) then
+U.sentryLastGunHit=now or os.clock()
+local shooter=U.sentryFindShooter(origin)
+if shooter then
+U.sentryEnqueue(shooter,"gun",U.sentryLastGunHit)
+end
+end
+end
+end
+end
+end
+U.sentryOnDamage=function(user,character,humanoid,amount)
+if not U.sentryEnabled or U.sentryUser~=user then
+return
+end
+task.delay(U.sentryMeleeDelay,function()
+if not U.sentryEnabled or U.sentryUser~=user then
+return
+end
+if U.sentryLastGunHit and os.clock()-U.sentryLastGunHit<0.45 then
+return
+end
+if user.Character~=character then
+return
+end
+local root=character:FindFirstChild("HumanoidRootPart")
+if not root or not U.sentryIsPoint(root.Position) then
+return
+end
+local best=nil
+local bestDistance=math.huge
+local now=os.clock()
+for _,other in ipairs(Players:GetPlayers()) do
+if other~=player and other~=user then
+local ochar=other.Character
+local oroot=ochar and ochar:FindFirstChild("HumanoidRootPart")
+local ohum=ochar and ochar:FindFirstChildOfClass("Humanoid")
+if oroot and ohum and (tonumber(ohum.Health) or 0)>0 then
+local pos=oroot.Position
+if U.sentryIsPoint(pos) then
+local distance=(pos-root.Position).Magnitude
+local readyAt=U.sentryCooldowns[other]
+local eligible=(not readyAt or now>=readyAt) and not U.sentryQueued[other]
+if eligible and distance<=U.sentryMeleeRange and distance<bestDistance then
+best=other
+bestDistance=distance
+end
+end
+end
+end
+end
+if best then
+U.sentryEnqueue(best,"melee",now)
+end
+end)
+end
+U.sentryStep=function(now)
+if not U.sentryEnabled then
+return
+end
+U.sentryBindReplicate()
+local stand=U.findStandPlayer()
+if not stand or stand==player then
+U.sentryBindUser(nil)
+return
+end
+U.sentryBindUser(stand)
+local character=stand.Character
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+if humanoid then
+local health=tonumber(humanoid.Health) or 0
+if U.sentryLastHealth==nil then
+U.sentryLastHealth=health
+elseif health<U.sentryLastHealth-0.01 then
+local last=U.sentryLastHealth
+U.sentryLastHealth=health
+U.sentryOnDamage(stand,character,humanoid,last-health)
+elseif health>U.sentryLastHealth then
+U.sentryLastHealth=health
+end
+end
+if U.killActive or U.killStop then
+return
+end
+local myChar=player.Character
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+if not myChar or not myHum or (tonumber(myHum.Health) or 0)<=0 then
+return
+end
+while #U.sentryPending>0 do
+local attacker=table.remove(U.sentryPending,1)
+if attacker then
+U.sentryQueued[attacker]=nil
+if attacker.Parent and attacker~=player and attacker~=stand then
+local achar=attacker.Character
+local aroot=achar and achar:FindFirstChild("HumanoidRootPart")
+local ahum=achar and achar:FindFirstChildOfClass("Humanoid")
+if aroot and ahum and (tonumber(ahum.Health) or 0)>0 then
+local ok,err=pcall(U.runKillCommand,attacker.Name)
+if not ok then
+warn("[Asterion] sentry kill failed:",err)
+end
+if U.killActive or U.killStop then
+return
+end
+end
+end
+end
+end
+end
+U.sentryStop=function()
+U.sentryEnabled=false
+U.sentryDisconnectUser()
+if U.sentryReplicateConnection then
+pcall(function()
+U.sentryReplicateConnection:Disconnect()
+end)
+U.sentryReplicateConnection=nil
+end
+U.sentryPending={}
+U.sentryQueued={}
+U.sentryCooldowns={}
+U.sentryLastHealth=nil
+U.sentryLastGunHit=-math.huge
+end
+U.runSentryCommand=function(args)
+local raw=(args or ""):match("^%s*(.-)%s*$")
+local lower=raw:lower()
+if lower=="off" or lower=="stop" then
+if U.sentryEnabled then
+U.sentryStop()
+U.notify("Sentry","Off")
+else
+U.notify("Sentry","Not active")
+end
+return
+end
+if lower=="on" or lower=="" then
+if U.sentryEnabled then
+if lower=="on" then
+U.notify("Sentry","Already active",true)
+else
+U.sentryStop()
+U.notify("Sentry","Off")
+end
+return
+end
+local stand=U.findStandPlayer()
+if not stand then
+U.notify("Sentry","Stand user not in server")
+return
+end
+U.sentryEnabled=true
+U.sentryUser=nil
+U.sentryLastHealth=nil
+U.sentryLastGunHit=-math.huge
+U.sentryPending={}
+U.sentryQueued={}
+U.sentryCooldowns={}
+U.sentryBindReplicate()
+U.sentryBindUser(stand)
+U.notify("Sentry","On",true)
+return
+end
+U.notify("Sentry","Usage: sentry [on|off]")
 end
 U.skyActive=false
 U.skyConnection=nil
@@ -15814,197 +16520,4 @@ U.runSkyCommand=function(args)
 	U.skyStop=U.finishSky
 	U.skyActive=true
 	U.notify("Sky "..target.DisplayName,true)
-end
-
-U.saveActive=false
-U.saveConnection=nil
-U.saveStop=nil
-U.saveTarget=nil
-U.saveTargetChar=nil
-U.saveTargetRoot=nil
-U.saveHumanoid=nil
-U.saveHome=nil
-U.saveWasAnchored=false
-U.saveSavedAutoRotate=nil
-U.saveBaseX=0
-U.saveBaseZ=0
-U.saveY=0
-U.saveGoalY=0
-U.saveRotation=CFrame.new().Rotation
-U.saveLastTime=0
-U.saveHeight=2000
-U.saveRiseSpeed=1000
-U.finishSave=function(restorePosition)
-	if not U.saveActive and not U.saveConnection and not U.saveTargetRoot then
-		return
-	end
-	local connection=U.saveConnection
-	local target=U.saveTarget
-	local targetChar=U.saveTargetChar
-	local targetRoot=U.saveTargetRoot
-	local humanoid=U.saveHumanoid
-	local home=U.saveHome
-	local wasAnchored=U.saveWasAnchored
-	local savedAutoRotate=U.saveSavedAutoRotate
-	U.saveActive=false
-	U.saveConnection=nil
-	U.saveStop=nil
-	U.saveTarget=nil
-	U.saveTargetChar=nil
-	U.saveTargetRoot=nil
-	U.saveHumanoid=nil
-	U.saveHome=nil
-	U.saveWasAnchored=false
-	U.saveSavedAutoRotate=nil
-	U.saveBaseX=0
-	U.saveBaseZ=0
-	U.saveY=0
-	U.saveGoalY=0
-	U.saveRotation=CFrame.new().Rotation
-	U.saveLastTime=0
-	if connection then
-		pcall(function()
-			connection:Disconnect()
-		end)
-	end
-	if target and target.Parent~=nil and targetRoot and targetRoot.Parent then
-		local currentChar=target.Character
-		if currentChar==targetChar then
-			pcall(function()
-				if restorePosition and home then
-					targetRoot.CFrame=home
-				end
-				targetRoot.Anchored=wasAnchored
-				targetRoot.AssemblyLinearVelocity=Vector3.zero
-				targetRoot.AssemblyAngularVelocity=Vector3.zero
-			end)
-		end
-	end
-	if humanoid and humanoid.Parent and savedAutoRotate~=nil then
-		pcall(function()
-			humanoid.AutoRotate=savedAutoRotate
-		end)
-	end
-end
-U.stepSave=function()
-	if not U.saveActive then
-		return
-	end
-	local target=U.saveTarget
-	if not target or target.Parent==nil then
-		U.finishSave(true)
-		U.notify("Save","Ended")
-		return
-	end
-	local char=target.Character
-	local root=char and char:FindFirstChild("HumanoidRootPart")
-	local humanoid=char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not root or not humanoid or humanoid.Health<=0 then
-		U.finishSave(true)
-		U.notify("Save","Ended")
-		return
-	end
-	if char~=U.saveTargetChar or root~=U.saveTargetRoot then
-		local oldHumanoid=U.saveHumanoid
-		if oldHumanoid and oldHumanoid.Parent and U.saveSavedAutoRotate~=nil then
-			pcall(function()
-				oldHumanoid.AutoRotate=U.saveSavedAutoRotate
-			end)
-		end
-		U.saveTargetChar=char
-		U.saveTargetRoot=root
-		U.saveHumanoid=humanoid
-		U.saveHome=root.CFrame
-		U.saveWasAnchored=root.Anchored
-		U.saveSavedAutoRotate=humanoid.AutoRotate
-		pcall(function()
-			humanoid.AutoRotate=false
-		end)
-		root.Anchored=false
-		root.AssemblyLinearVelocity=Vector3.zero
-		root.AssemblyAngularVelocity=Vector3.zero
-		U.saveBaseX=root.Position.X
-		U.saveBaseZ=root.Position.Z
-		U.saveY=root.Position.Y
-		U.saveGoalY=root.Position.Y+U.saveHeight
-		U.saveRotation=root.CFrame.Rotation
-		U.saveLastTime=os.clock()
-		return
-	end
-	local now=os.clock()
-	local last=U.saveLastTime or now
-	U.saveLastTime=now
-	local dt=math.clamp(now-last,0,0.1)
-	local y=U.saveY+dt*U.saveRiseSpeed
-	if y>U.saveGoalY then
-		y=U.saveGoalY
-	end
-	U.saveY=y
-	root.Anchored=false
-	root.CFrame=CFrame.new(U.saveBaseX,y,U.saveBaseZ)*U.saveRotation
-	root.AssemblyLinearVelocity=Vector3.zero
-	root.AssemblyAngularVelocity=Vector3.zero
-end
-U.runSaveCommand=function(args)
-	if U.saveActive then
-		U.notify("Save","Already saved")
-		return
-	end
-	local raw=(args or ""):match("^%s*(.-)%s*$")
-	local target=nil
-	if raw=="" then
-		target=U.findStandPlayer()
-		if not target then
-			target=player
-		end
-	elseif raw:lower()=="me" or raw:lower()=="self" then
-		target=player
-	else
-		target=U.matchPlayerQuery(raw)
-		if not target then
-			U.notify("Save","No player matching "..raw)
-			return
-		end
-	end
-	if not target or target.Parent==nil then
-		U.notify("Save","Player not available")
-		return
-	end
-	local char=target.Character
-	local root=char and char:FindFirstChild("HumanoidRootPart")
-	local humanoid=char and char:FindFirstChildOfClass("Humanoid")
-	if not char or not root or not humanoid or humanoid.Health<=0 then
-		U.notify("Save","Character not ready")
-		return
-	end
-	if U.skyStop then
-		U.skyStop(false)
-	end
-	if target==player and U.stopAllStandTasks then
-		U.stopAllStandTasks()
-	end
-	U.saveTarget=target
-	U.saveTargetChar=char
-	U.saveTargetRoot=root
-	U.saveHumanoid=humanoid
-	U.saveHome=root.CFrame
-	U.saveWasAnchored=root.Anchored
-	U.saveSavedAutoRotate=humanoid.AutoRotate
-	pcall(function()
-		humanoid.AutoRotate=false
-	end)
-	root.Anchored=false
-	root.AssemblyLinearVelocity=Vector3.zero
-	root.AssemblyAngularVelocity=Vector3.zero
-	U.saveBaseX=root.Position.X
-	U.saveBaseZ=root.Position.Z
-	U.saveY=root.Position.Y
-	U.saveGoalY=root.Position.Y+U.saveHeight
-	U.saveRotation=root.CFrame.Rotation
-	U.saveLastTime=os.clock()
-	U.saveConnection=RunService.Heartbeat:Connect(U.stepSave)
-	U.saveStop=U.finishSave
-	U.saveActive=true
-	U.stepSave()
-	U.notify("Save "..target.DisplayName,true)
 end
