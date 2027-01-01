@@ -753,6 +753,7 @@ U.standBaseCommandDefs={
 { "fling <player>", "Fling a player" },
 { "gkill <player>", "Get behind target and shoot/click with your equipped item" },
 { "sgkill <player>", "Stay in place and shoot/click the target with your equipped item" },
+{ "unkill", "Stop any active kill, gkill, or sgkill" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "follow", "Walk behind the stand user at 50 walk speed" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
@@ -10975,6 +10976,7 @@ p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
 p .. "gkill <player>  —  get behind the target and shoot/click with your equipped item",
 p .. "sgkill <player>  —  stay where the stand already is and shoot/click the target",
+p .. "unkill  —  stop any active kill, gkill, or sgkill",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "follow  —  walk behind the stand user at 50 walk speed",
@@ -12484,7 +12486,6 @@ U.killMode=nil
 U.killGunBurstHold=0.1
 U.gkillBurstHold=0.012
 U.gkillBehindDistance=4
-U.gkillCamForward=1.5
 U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
@@ -13210,9 +13211,11 @@ local savedMouseBehavior=nil
 if mode=="gun" and camera then
 savedCameraType=camera.CameraType
 savedMouseBehavior=UserInputService.MouseBehavior
+if not generic then
 pcall(function()
 camera.CameraType=Enum.CameraType.Scriptable
 end)
+end
 pcall(function()
 UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
 end)
@@ -13232,8 +13235,68 @@ local connection=nil
 local deathConnection=nil
 local aimBindName="AsterionKillAim_"..tostring({})
 local aimBound=false
+local aimLockedPart=nil
 local finish
 local stopFunction
+local function killAimPartCandidates(character)
+local partMode=U.aimlockPart
+if partMode=="head" then
+local head=character:FindFirstChild("Head")
+if head and head:IsA("BasePart") then
+return { head }
+end
+local root=character:FindFirstChild("HumanoidRootPart")
+return root and { root } or {}
+elseif partMode=="torso" then
+local torso=character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+if torso and torso:IsA("BasePart") then
+return { torso }
+end
+local root=character:FindFirstChild("HumanoidRootPart")
+return root and { root } or {}
+end
+local candidates={}
+for _, name in ipairs({"Head", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart"}) do
+local part=character:FindFirstChild(name)
+if part and part:IsA("BasePart") then
+table.insert(candidates, part)
+end
+end
+return candidates
+end
+local function killAimTarget()
+local cam=workspace.CurrentCamera or camera
+if not cam or not targetChar then
+return nil
+end
+local hum=targetChar:FindFirstChildOfClass("Humanoid")
+local locked=aimLockedPart
+if locked and locked.Parent==targetChar and hum and hum.Health>0 then
+return locked
+end
+aimLockedPart=nil
+local mousePos=UserInputService:GetMouseLocation()
+local bestPart=nil
+local bestDistance=U.aimlockFov or 160
+local candidates=killAimPartCandidates(targetChar)
+for _, part in ipairs(candidates) do
+local ok, screenPos, onScreen=pcall(function()
+return cam:WorldToViewportPoint(part.Position)
+end)
+if ok and onScreen and screenPos and tonumber(screenPos.Z) and screenPos.Z>0 then
+local distance=(Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+if distance <=bestDistance then
+bestDistance=distance
+bestPart=part
+end
+end
+end
+if not bestPart then
+bestPart=candidates[1]
+end
+aimLockedPart=bestPart
+return bestPart
+end
 local function currentTarget()
 if stopped or U.killToken~=token then
 return nil
@@ -13256,7 +13319,15 @@ end)
 if dead then
 return nil
 end
-local part=U.killTargetPart(targetChar)
+local part=nil
+if generic then
+part=killAimTarget()
+else
+part=U.killTargetPart(targetChar)
+end
+if not part then
+part=U.killTargetPart(targetChar)
+end
 if not part then
 return nil
 end
@@ -13337,30 +13408,32 @@ if not cam or not part then
 return false
 end
 camera=cam
+if generic then
+local camPos=cam.CFrame.Position
+local desired=CFrame.lookAt(camPos,part.Position)
+pcall(function()
+UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
+end)
+cam.CFrame=desired
+local rootPos=myRoot and myRoot.Position
+if rootPos and part then
+local dx=part.Position.X-rootPos.X
+local dz=part.Position.Z-rootPos.Z
+if dx*dx+dz*dz>0.000001 then
+local okFace,face=pcall(CFrame.lookAt,rootPos,Vector3.new(part.Position.X,rootPos.Y,part.Position.Z))
+if okFace and face then
+myRoot.CFrame=face
+end
+end
+end
+return true
+end
 pcall(function()
 if cam.CameraType~=Enum.CameraType.Scriptable then
 cam.CameraType=Enum.CameraType.Scriptable
 end
 end)
 local camPos=myRoot.Position+Vector3.new(0,1.5,3)
-if generic then
-local delta=part.Position-myRoot.Position
-local flat=Vector3.new(delta.X,0,delta.Z)
-local flatDist=flat.Magnitude
-if flatDist>0.001 then
-flat=flat.Unit
-else
-flat=myRoot.CFrame.LookVector
-flat=Vector3.new(flat.X,0,flat.Z)
-if flat.Magnitude>0.001 then
-flat=flat.Unit
-else
-flat=Vector3.new(0,0,-1)
-end
-end
-local forward=math.min(U.gkillCamForward or 1.5,math.max(0,flatDist-0.5))
-camPos=myRoot.Position+Vector3.new(0,1.5,0)+flat*forward
-end
 cam.CFrame=CFrame.lookAt(camPos,part.Position)
 pcall(function()
 UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
@@ -13396,6 +13469,9 @@ local x,y=shootPoint(part)
 if generic then
 pcall(aimAt,part)
 x,y=shootPoint(part)
+if type(mousemoveabs)=="function" then
+pcall(mousemoveabs,x,y)
+end
 local okFire=pcall(triggerbotClick,x,y,gun,hold)
 task.wait(hold)
 pcall(triggerbotRelease,x,y)
@@ -13577,6 +13653,7 @@ if stopped then
 return
 end
 stopped=true
+aimLockedPart=nil
 if connection then
 pcall(function()
 connection:Disconnect()
@@ -13689,7 +13766,7 @@ end)
 end
 if mode=="gun" then
 local bound=pcall(function()
-RunService:BindToRenderStep(aimBindName,Enum.RenderPriority.Camera.Value+1,function()
+RunService:BindToRenderStep(aimBindName,Enum.RenderPriority.Camera.Value+2,function()
 if stopped or U.killToken~=token or mode~="gun" then
 return
 end
@@ -13895,6 +13972,18 @@ return U.runKillCommand(rawArgs,{generic=true,actor=actor})
 end
 U.runSgkillCommand=function(rawArgs, actor)
 return U.runKillCommand(rawArgs,{generic=true,stationary=true,actor=actor})
+end
+U.runUnkillCommand=function()
+if U.killActive and U.killStop then
+local ok=pcall(U.killStop,true)
+if ok then
+U.notify("Unkill","Off")
+else
+U.notify("Unkill","Could not stop",false)
+end
+else
+U.notify("Unkill","Not killing")
+end
 end
 U.arrestStandoff=3
 U.arrestActive=false
@@ -16281,6 +16370,8 @@ elseif command=="gkill" then
 U.runGkillCommand(args or "", stand and actor or nil)
 elseif command=="sgkill" then
 U.runSgkillCommand(args or "", stand and actor or nil)
+elseif command=="unkill" then
+U.runUnkillCommand()
 elseif command=="arrest" then
 U.runArrestCommand(args or "")
 elseif command=="taze" then
