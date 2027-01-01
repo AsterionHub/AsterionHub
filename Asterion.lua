@@ -749,6 +749,7 @@ U.standCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
+{ "bring <player>", "Pull a player to the stand user" },
 { "kill <player>", "Use inventory guns, or punch underground" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
@@ -768,10 +769,26 @@ U.standCommandDefs={
 { "team <name>", "Switch team, then re-summon or re-vanish" },
 { "heal", "Grab food from the cafeteria and eat it" },
 }
+if U.inFlingGame then
+table.insert(U.standCommandDefs, { "sky <player>", "Hold a player 20,000 studs up for 5s" })
+table.insert(U.standCommandDefs, { "slam [player]", "Slam a held or named player into the ground" })
+table.insert(U.standCommandDefs, { "toss [player] [power]", "Launch a held or named player forward" })
+end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
 table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
 table.insert(U.standCommandDefs, { "help", "Show command help" })
+U.standCommandScroll=Instance.new("ScrollingFrame")
+U.standCommandScroll.Name="StandCommandScroll"
+U.standCommandScroll.Position=UDim2.fromOffset(206, 32)
+U.standCommandScroll.Size=UDim2.new(1, -218, 1, -42)
+U.standCommandScroll.BackgroundTransparency=1
+U.standCommandScroll.BorderSizePixel=0
+U.standCommandScroll.Active=true
+U.standCommandScroll.ScrollingDirection=Enum.ScrollingDirection.Y
+U.standCommandScroll.ScrollBarThickness=2
+U.standCommandScroll.ScrollBarImageColor3=Color3.fromRGB(70, 70, 70)
+U.standCommandScroll.Parent=U.standBox
 U.standCommandLabels={}
 local standCommandCount=#U.standCommandDefs
 local compactStandList=standCommandCount>20
@@ -784,13 +801,14 @@ local standCommandHeight=denseStandList and 10 or (compactStandList and 11 or 12
 local standCommandTextSize=compactStandList and 10 or 11
 local standDescTextSize=compactStandList and 8 or 9
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=34 + (index - 1) * standRowStep
-local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
+local rowY=4 + (index - 1) * standRowStep
+local commandLabel=label(U.standCommandScroll, "", UDim2.fromOffset(300, standCommandHeight), UDim2.fromOffset(8, rowY), U.FONT_MEDIUM, standCommandTextSize, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
-local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
+local descriptionLabel=label(U.standCommandScroll, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(8, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
 end
+U.standCommandScroll.CanvasSize=UDim2.new(0, 0, 0, 4 + standCommandCount * standRowStep)
 U.refreshStandUI=function()
 U.standUserBox.Text=U.standUsername
 U.standUserStatus.Text=U.standUsername ~="" and ("Active: " .. U.standUsername) or "No user set"
@@ -10665,6 +10683,7 @@ U.chatHelpBody.Text=table.concat({
 p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
+p .. "bring <player>  —  bring a player to you (or the stand user)",
 	p .. "kill <player>  —  use inventory guns, or punch from underground",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
@@ -10694,7 +10713,11 @@ p .. "prefix set <char>  —  change the chat prefix",
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
 if U.inFlingGame then
-U.chatHelpBody.Text=p .. "sky <player>  —  grab a player and hold them 20,000 studs up for 5s\n" .. U.chatHelpBody.Text
+U.chatHelpBody.Text=table.concat({
+p .. "sky <player>  —  grab a player and hold them 20,000 studs up for 5s",
+p .. "slam [player]  —  slam the held or named player into the ground",
+p .. "toss [player] [power]  —  launch the held or named player forward",
+}, "\n") .. "\n" .. U.chatHelpBody.Text
 end
 U.chatHelpGui.Enabled=true
 end
@@ -10807,6 +10830,81 @@ return
 end
 flingTarget(target)
 U.notify("Fling " .. target.DisplayName, true)
+end
+U.getFlingHeldTarget=function()
+if not U.inFlingGame then
+return nil
+end
+local grabParts=workspace:FindFirstChild("GrabParts")
+local grabPart=grabParts and grabParts:FindFirstChild("GrabPart")
+local weld=grabPart and grabPart:FindFirstChild("WeldConstraint")
+local heldPart=weld and weld.Part1
+if not heldPart or not heldPart:IsA("BasePart") then
+return nil
+end
+local character=heldPart:FindFirstAncestorOfClass("Model")
+local target=character and Players:GetPlayerFromCharacter(character)
+if not target or target==player then
+return nil
+end
+return target, character, heldPart
+end
+U.chatBring=function(rawArgs, stand)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$")
+local target=nil
+if raw=="" then
+if U.getFlingHeldTarget then
+target=U.getFlingHeldTarget()
+end
+if not target then
+U.notify("Bring", "Usage: bring <player>")
+return
+end
+else
+target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Bring", "No player matching " .. raw)
+return
+end
+end
+if target==player then
+U.notify("Bring", "Cannot bring yourself")
+return
+end
+local anchor=stand and U.findStandPlayer() or player
+if not anchor then
+U.notify("Bring", "Stand user not in server")
+return
+end
+if target==anchor then
+U.notify("Bring", "Already with " .. anchor.DisplayName)
+return
+end
+local anchorChar=anchor.Character
+local anchorRoot=anchorChar and anchorChar:FindFirstChild("HumanoidRootPart")
+if not anchorRoot then
+U.notify("Bring", stand and "Stand user not ready" or "Character not ready")
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+local targetHumanoid=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetRoot or not targetHumanoid or targetHumanoid.Health<=0 then
+U.notify("Bring", "Character not ready")
+return
+end
+local destination=anchorRoot.Position + anchorRoot.CFrame.LookVector * 4
+local cframe=CFrame.new(destination) * targetRoot.CFrame.Rotation
+if targetChar.PivotTo then
+pcall(function()
+targetChar:PivotTo(cframe)
+end)
+end
+targetRoot.Anchored=false
+targetRoot.CFrame=cframe
+targetRoot.AssemblyLinearVelocity=Vector3.zero
+targetRoot.AssemblyAngularVelocity=Vector3.zero
+U.notify("Bring " .. target.DisplayName, true)
 end
 U.wgotoActive=false
 U.wgotoConnection=nil
@@ -15425,6 +15523,8 @@ elseif command=="wgoto" then
 U.chatWGoto(args, stand)
 elseif command=="fling" then
 U.chatFling(args)
+elseif command=="bring" then
+U.chatBring(args, stand)
 elseif command=="kill" then
 U.runKillCommand(args or "")
 elseif command=="arrest" then
@@ -15724,6 +15824,8 @@ U.runChatCommand=function(command, args, stand)
 if command=="protect" then U.runProtectCommand(args or "") return end
 if command=="sentry" then U.runSentryCommand(args or "") return end
 if command=="sky" then U.runSkyCommand(args or "") return end
+if command=="slam" then U.runSlamCommand(args or "", stand) return end
+if command=="toss" then U.runTossCommand(args or "", stand) return end
 if command ~="fannoy" then
 U.runChatCommandCore(command, args, stand)
 return
@@ -16520,4 +16622,191 @@ U.runSkyCommand=function(args)
 	U.skyStop=U.finishSky
 	U.skyActive=true
 	U.notify("Sky "..target.DisplayName,true)
+end
+U.runSlamCommand=function(args, stand)
+	if not U.inFlingGame then
+		U.notify("Slam","Only available in Fling Things and People")
+		return
+	end
+	local raw=(args or ""):match("^%s*(.-)%s*$")
+	local heldTarget,heldChar,heldPart=nil,nil,nil
+	if U.getFlingHeldTarget then
+		heldTarget,heldChar,heldPart=U.getFlingHeldTarget()
+	end
+	local target=nil
+	if raw=="" then
+		target=heldTarget
+		if not target then
+			U.notify("Slam","Hold a player first or use slam <player>")
+			return
+		end
+	else
+		target=U.matchPlayerQuery(raw)
+		if not target then
+			U.notify("Slam","No player matching "..raw)
+			return
+		end
+	end
+	if stand then
+		local standUser=U.findStandPlayer()
+		if standUser and target==standUser then
+			U.notify("Slam","Cannot slam the stand user")
+			return
+		end
+	end
+	local targetChar=target.Character
+	local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+	local targetHumanoid=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+	if not targetChar or not targetRoot or not targetHumanoid or targetHumanoid.Health<=0 then
+		U.notify("Slam","Character not ready")
+		return
+	end
+	local effectPart=targetRoot
+	if heldTarget==target and heldPart and heldPart:IsA("BasePart") then
+		effectPart=heldPart
+	end
+	local filter={targetChar}
+	if player.Character and player.Character~=targetChar then
+		table.insert(filter, player.Character)
+	end
+	local params=RaycastParams.new()
+	params.FilterType=Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances=filter
+	local hit=workspace:Raycast(targetRoot.Position, Vector3.new(0,-500,0), params)
+	local slamSpeed=200
+	if hit then
+		local cframe=CFrame.new(targetRoot.Position.X, hit.Position.Y+3, targetRoot.Position.Z) * targetRoot.CFrame.Rotation
+		if targetChar.PivotTo then
+			pcall(function()
+				targetChar:PivotTo(cframe)
+			end)
+		end
+		targetRoot.Anchored=false
+		targetRoot.CFrame=cframe
+	else
+		targetRoot.Anchored=false
+	end
+	local slamVelocity=Vector3.new(0,-slamSpeed,0)
+	targetRoot.Anchored=false
+	targetRoot.AssemblyLinearVelocity=slamVelocity
+	targetRoot.AssemblyAngularVelocity=Vector3.zero
+	if effectPart~=targetRoot then
+		effectPart.Anchored=false
+		effectPart.AssemblyLinearVelocity=slamVelocity
+		effectPart.AssemblyAngularVelocity=Vector3.zero
+	end
+	local velocity=Instance.new("BodyVelocity")
+	velocity.Name="AsterionSlam"
+	velocity.MaxForce=Vector3.new(math.huge,math.huge,math.huge)
+	velocity.Velocity=slamVelocity
+	velocity.Parent=effectPart
+	Debris:AddItem(velocity,0.35)
+	U.notify("Slam "..target.DisplayName,true)
+end
+U.runTossCommand=function(args, stand)
+	if not U.inFlingGame then
+		U.notify("Toss","Only available in Fling Things and People")
+		return
+	end
+	local raw=(args or ""):match("^%s*(.-)%s*$")
+	local query=raw
+	local power=nil
+	if raw~="" then
+		local namePart,powerPart=raw:match("^(.-)%s+([%d%.]+)$")
+		if namePart and powerPart then
+			local parsed=tonumber(powerPart)
+			if parsed then
+				query=namePart:match("^%s*(.-)%s*$") or ""
+				power=parsed
+			end
+		else
+			local parsed=tonumber(raw)
+			if parsed then
+				query=""
+				power=parsed
+			end
+		end
+	end
+	if power~=nil then
+		if power~=power or power==math.huge or power<50 or power>2000 then
+			U.notify("Toss","Usage: toss [player] [50-2000]")
+			return
+		end
+		power=math.floor(power+0.5)
+	end
+	local heldTarget,heldChar,heldPart=nil,nil,nil
+	if U.getFlingHeldTarget then
+		heldTarget,heldChar,heldPart=U.getFlingHeldTarget()
+	end
+	local target=nil
+	if query=="" then
+		target=heldTarget
+		if not target then
+			U.notify("Toss","Hold a player first or use toss <player> [power]")
+			return
+		end
+	else
+		target=U.matchPlayerQuery(query)
+		if not target then
+			U.notify("Toss","No player matching "..query)
+			return
+		end
+	end
+	local anchor=stand and U.findStandPlayer() or player
+	if not anchor then
+		U.notify("Toss","Stand user not in server")
+		return
+	end
+	if target==player or target==anchor then
+		U.notify("Toss",stand and "Cannot toss the stand user" or "Cannot toss yourself")
+		return
+	end
+	local targetChar=target.Character
+	local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+	local targetHumanoid=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+	if not targetChar or not targetRoot or not targetHumanoid or targetHumanoid.Health<=0 then
+		U.notify("Toss","Character not ready")
+		return
+	end
+	local anchorChar=anchor.Character
+	local anchorRoot=anchorChar and anchorChar:FindFirstChild("HumanoidRootPart")
+	local look=nil
+	if anchorRoot then
+		look=anchorRoot.CFrame.LookVector
+	else
+		local camera=workspace.CurrentCamera
+		look=camera and camera.CFrame.LookVector
+	end
+	if not look or look.Magnitude<0.001 then
+		look=Vector3.new(0,0,-1)
+	end
+	local launch=look+Vector3.new(0,0.35,0)
+	if launch.Magnitude<0.001 then
+		launch=Vector3.new(0,1,0)
+	end
+	launch=launch.Unit
+	if power==nil then
+		power=tonumber(U.throwStrength) or 200
+	end
+	power=math.clamp(math.floor(power+0.5),50,2000)
+	local velocityVector=launch*power
+	local effectPart=targetRoot
+	if heldTarget==target and heldPart and heldPart:IsA("BasePart") then
+		effectPart=heldPart
+	end
+	targetRoot.Anchored=false
+	targetRoot.AssemblyLinearVelocity=velocityVector
+	targetRoot.AssemblyAngularVelocity=Vector3.zero
+	if effectPart~=targetRoot then
+		effectPart.Anchored=false
+		effectPart.AssemblyLinearVelocity=velocityVector
+		effectPart.AssemblyAngularVelocity=Vector3.zero
+	end
+	local velocity=Instance.new("BodyVelocity")
+	velocity.Name="AsterionToss"
+	velocity.MaxForce=Vector3.new(math.huge,math.huge,math.huge)
+	velocity.Velocity=velocityVector
+	velocity.Parent=effectPart
+	Debris:AddItem(velocity,1)
+	U.notify("Toss "..target.DisplayName.." "..tostring(power),true)
 end
