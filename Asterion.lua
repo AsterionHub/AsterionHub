@@ -5816,6 +5816,9 @@ U.floatSpeed=4
 U.floatResumeStand=false
 U.floatResumeMode=nil
 U.floatLiftTarget=nil
+U.floatAnchorRoot=nil
+U.floatAnchorHome=nil
+U.floatAnchorWasAnchored=false
 U.floatBaseX=0
 U.floatBaseZ=0
 U.floatY=0
@@ -5846,6 +5849,14 @@ end
 U.floatRoot.AssemblyLinearVelocity=Vector3.zero
 U.floatRoot.AssemblyAngularVelocity=Vector3.zero
 end
+if U.floatAnchorRoot and U.floatAnchorRoot.Parent then
+U.floatAnchorRoot.Anchored=U.floatAnchorWasAnchored
+if U.floatAnchorHome then
+U.floatAnchorRoot.CFrame=U.floatAnchorHome
+end
+U.floatAnchorRoot.AssemblyLinearVelocity=Vector3.zero
+U.floatAnchorRoot.AssemblyAngularVelocity=Vector3.zero
+end
 local humanoid=U.floatHumanoid
 if humanoid and humanoid.Parent and U.floatSavedAutoRotate ~=nil then
 pcall(function()
@@ -5859,6 +5870,9 @@ U.floatSavedAutoRotate=nil
 U.floatResumeStand=false
 U.floatResumeMode=nil
 U.floatLiftTarget=nil
+U.floatAnchorRoot=nil
+U.floatAnchorHome=nil
+U.floatAnchorWasAnchored=false
 end
 U.stopFloat=stopFloat
 local function startFloat(target)
@@ -6024,12 +6038,10 @@ local function startFloatUsingStand(target)
 if not target or target==player or target.Parent==nil then
 return false
 end
-local anchorChar=player.Character
-local anchorRoot=anchorChar and anchorChar:FindFirstChild("HumanoidRootPart")
 local character=target.Character
 local humanoid=character and character:FindFirstChildOfClass("Humanoid")
 local root=character and (character:FindFirstChild("HumanoidRootPart") or (humanoid and humanoid.RootPart) or character.PrimaryPart)
-if not anchorRoot or not character or not root or not humanoid or humanoid.Health<=0 then
+if not character or not root or not humanoid or humanoid.Health<=0 then
 return false
 end
 local resumeStand,resumeMode=currentStandBaseState()
@@ -6048,6 +6060,11 @@ stopFloat()
 if U.stopAnnoy then
 U.stopAnnoy()
 end
+local myChar=player.Character
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myRoot then
+return false
+end
 U.floatResumeStand=resumeStand
 U.floatResumeMode=resumeMode
 U.floatLiftTarget=target
@@ -6061,11 +6078,17 @@ U.floatSavedAutoRotate=humanoid.AutoRotate
 pcall(function()
 humanoid.AutoRotate=false
 end)
+U.floatAnchorRoot=myRoot
+U.floatAnchorHome=myRoot.CFrame
+U.floatAnchorWasAnchored=myRoot.Anchored
+U.floatY=root.Position.Y
+U.floatLastTime=os.clock()
 root.Anchored=false
 root.AssemblyLinearVelocity=Vector3.zero
 root.AssemblyAngularVelocity=Vector3.zero
-U.floatY=anchorRoot.Position.Y + FLOAT_START_OFFSET
-U.floatLastTime=os.clock()
+myRoot.Anchored=false
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
 local function bindTarget(newCharacter,newRoot,newHumanoid,now)
 local oldHumanoid=U.floatHumanoid
 if oldHumanoid and oldHumanoid.Parent and U.floatSavedAutoRotate ~=nil then
@@ -6123,16 +6146,10 @@ dt=0
 elseif dt > 0.1 then
 dt=0.1
 end
-U.floatY=(U.floatY or (currentAnchor.Position.Y + FLOAT_START_OFFSET)) + dt * U.floatSpeed
-local anchorLook=currentAnchor.CFrame.LookVector
-local flatLook=Vector3.new(anchorLook.X, 0, anchorLook.Z)
-if flatLook.Magnitude < 0.001 then
-flatLook=Vector3.new(0, 0, -1)
-else
-flatLook=flatLook.Unit
-end
-local floorRotation=CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
-local liftCFrame=CFrame.new(currentAnchor.Position.X, U.floatY, currentAnchor.Position.Z) * floorRotation
+U.floatY=(U.floatY or currentRoot.Position.Y) + dt * U.floatSpeed
+local targetRotation=currentRoot.CFrame.Rotation
+local targetPosition=currentRoot.Position
+local liftCFrame=CFrame.new(targetPosition.X, U.floatY, targetPosition.Z) * targetRotation
 currentRoot.Anchored=false
 currentRoot.CFrame=liftCFrame
 if currentCharacter.PivotTo then
@@ -6142,6 +6159,18 @@ end)
 end
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
+local targetLook=targetRotation.LookVector
+local flatLook=Vector3.new(targetLook.X, 0, targetLook.Z)
+if flatLook.Magnitude < 0.001 then
+flatLook=Vector3.new(0, 0, -1)
+else
+flatLook=flatLook.Unit
+end
+local floorRotation=CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
+currentAnchor.Anchored=false
+currentAnchor.CFrame=CFrame.new(targetPosition.X, U.floatY - FLOAT_START_OFFSET, targetPosition.Z) * floorRotation
+currentAnchor.AssemblyLinearVelocity=Vector3.zero
+currentAnchor.AssemblyAngularVelocity=Vector3.zero
 end
 U.floatConnection=connectFloatStep(stepUsingStand)
 if not U.floatConnection then
