@@ -14125,7 +14125,11 @@ else
 U.notify("Unkill","Not killing")
 end
 end
-U.runShootCommand=function(rawArgs)
+U.shootTurnTime=0.18
+U.shootAimSettle=0.15
+U.shootLookHold=0.35
+U.shootReloadTimeout=3
+U.runShootCommand=function(rawArgs, actor)
 local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
 if raw=="" then
 U.notify("Shoot","Usage: shoot <player>")
@@ -14163,6 +14167,117 @@ if not tool then
 U.notify("Shoot","Equip an item first")
 return
 end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local restoreTarget=actor or U.standTarget
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.followConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode,restoreTarget)
+end
+end
+local shootCFrame=myRoot.CFrame
+U.stopAllStandTasks()
+myChar=player.Character
+myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+restorePreviousStand()
+U.notify("Shoot","Character not ready")
+return
+end
+target=U.matchPlayerQuery(raw)
+targetChar=target and target.Character
+targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not target or target.Parent==nil or not targetChar or not targetHum or targetHum.Health<=0 then
+restorePreviousStand()
+U.notify("Shoot","Target not ready")
+return
+end
+part=U.killTargetPart(targetChar)
+if not part then
+restorePreviousStand()
+U.notify("Shoot","Target not ready")
+return
+end
+if myChar.PivotTo then
+pcall(function()
+myChar:PivotTo(shootCFrame)
+end)
+end
+myRoot.CFrame=shootCFrame
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+tool=U.killEquippedTool()
+if not tool then
+restorePreviousStand()
+U.notify("Shoot","Equip an item first")
+return
+end
+local savedAutoRotate=myHum.AutoRotate
+pcall(function()
+myHum.AutoRotate=false
+end)
+local function sendGameKey(keyCode,hold)
+hold=hold or 0.05
+local okVim,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if okVim and vim then
+local okDown=pcall(function()
+vim:SendKeyEvent(true,keyCode,false,game)
+end)
+if okDown then
+task.wait(hold)
+pcall(function()
+vim:SendKeyEvent(false,keyCode,false,game)
+end)
+return true
+end
+end
+if type(keypress)=="function" then
+local ok=pcall(keypress,keyCode,hold)
+if ok then
+return true
+end
+end
+if type(keytap)=="function" then
+local ok=pcall(keytap,keyCode)
+if ok then
+return true
+end
+end
+return false
+end
+if U.killGunAmmoState then
+local empty,reloading,known=false,false,false
+pcall(function()
+empty,reloading,known=U.killGunAmmoState(tool)
+end)
+if known and (empty or reloading) then
+if empty and not reloading then
+sendGameKey(Enum.KeyCode.R,0.05)
+end
+local reloadDeadline=os.clock()+(U.shootReloadTimeout or 3)
+while os.clock()<reloadDeadline do
+task.wait(0.08)
+local e,r,k=false,false,false
+pcall(function()
+e,r,k=U.killGunAmmoState(tool)
+end)
+if not k or (not e and not r) then
+break
+end
+end
+end
+end
 local camera=workspace.CurrentCamera
 local savedCameraCFrame=camera and camera.CFrame
 local savedMouseBehavior=UserInputService.MouseBehavior
@@ -14175,7 +14290,14 @@ startDir=Vector3.new(0,0,-1)
 else
 startDir=startDir.Unit
 end
+local turnTime=U.shootTurnTime or 0.18
+local turnStart=os.clock()
+local lastPart=part
+local targetDir=nil
 local function targetDirection(p)
+if not p then
+return nil
+end
 local rootPos=myRoot.CFrame.Position
 local dir=Vector3.new(p.Position.X-rootPos.X,0,p.Position.Z-rootPos.Z)
 if dir.Magnitude<0.001 then
@@ -14183,6 +14305,7 @@ return nil
 end
 return dir.Unit
 end
+targetDir=targetDirection(part)
 local function applyFacing(dir)
 if not dir then
 return
@@ -14198,6 +14321,8 @@ myChar:PivotTo(face)
 end)
 end
 myRoot.CFrame=face
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
 end
 local function aimCamera(p)
 if not camera or not p then
@@ -14205,105 +14330,160 @@ return
 end
 local okAim,cf=pcall(CFrame.lookAt,camera.CFrame.Position,p.Position)
 if okAim and cf then
+pcall(function()
 camera.CFrame=cf
+end)
+end
+end
+local function liveTargetPart()
+if not target or target.Parent==nil or target.Character~=targetChar then
+return nil
+end
+local okPart,lp=pcall(U.killTargetPart,targetChar)
+if okPart and lp then
+local okHum,hum=pcall(function()
+return targetChar:FindFirstChildOfClass("Humanoid")
+end)
+if not okHum or not hum or hum.Health<=0 then
+return nil
+end
+return lp
+end
+return nil
+end
+local function projectToScreen(p)
+local vx,vy=1920*0.5,1080*0.5
+if camera and p then
+local viewport=Vector2.new(1920,1080)
+pcall(function()
+viewport=camera.ViewportSize or viewport
+end)
+vx=viewport.X*0.5
+vy=viewport.Y*0.5
+local okProj,sp,on=pcall(function()
+return camera:WorldToViewportPoint(p.Position)
+end)
+if okProj and sp and on and tonumber(sp.Z) and sp.Z>0 then
+vx=math.clamp(sp.X,0,viewport.X)
+vy=math.clamp(sp.Y,0,viewport.Y)
+end
+end
+return vx,vy
+end
+local finished=false
+local function renderAim()
+if finished then
+return
+end
+local lp=liveTargetPart()
+if lp then
+lastPart=lp
+local dir=targetDirection(lp)
+if dir then
+targetDir=dir
+end
+end
+if not targetDir then
+return
+end
+local alpha=math.clamp((os.clock()-turnStart)/turnTime,0,1)
+local mix=Vector3.new(startDir.X*(1-alpha)+targetDir.X*alpha,0,startDir.Z*(1-alpha)+targetDir.Z*alpha)
+if mix.Magnitude<0.001 then
+mix=targetDir
+else
+mix=mix.Unit
+end
+if camera then
+aimCamera(lastPart)
+end
+applyFacing(mix)
+if camera and lastPart and type(mousemoveabs)=="function" then
+local px,py=projectToScreen(lastPart)
+pcall(mousemoveabs,px,py)
 end
 end
 if camera then
 pcall(function()
 UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
 end)
-aimCamera(part)
 end
-local targetDir=targetDirection(part)
-if targetDir then
-local turnTime=U.shootTurnTime or 0.18
-local turnStart=os.clock()
-while true do
-local currentPart=U.killTargetPart(targetChar) or part
-local dir=targetDirection(currentPart) or targetDir
-local alpha=math.clamp((os.clock()-turnStart)/turnTime,0,1)
-local mix=Vector3.new(startDir.X*(1-alpha)+dir.X*alpha,0,startDir.Z*(1-alpha)+dir.Z*alpha)
-if mix.Magnitude<0.001 then
-mix=dir
-else
-mix=mix.Unit
+local aimBindName="AsterionShootAim_"..tostring({})
+local bound=false
+if RunService and RunService.BindToRenderStep and Enum and Enum.RenderPriority and Enum.RenderPriority.Camera then
+bound=pcall(RunService.BindToRenderStep,RunService,aimBindName,Enum.RenderPriority.Camera.Value+2,renderAim)
 end
-if camera then
-aimCamera(currentPart)
-end
-applyFacing(mix)
-if alpha>=1 then
-targetDir=dir
-break
-end
+renderAim()
+local turnEnd=turnStart+turnTime
+while os.clock()<turnEnd do
+renderAim()
 task.wait(0.02)
 end
+local settleEnd=os.clock()+(U.shootAimSettle or 0.15)
+while os.clock()<settleEnd do
+renderAim()
+task.wait(0.02)
 end
-part=U.killTargetPart(targetChar) or part
-if camera then
-aimCamera(part)
-end
-applyFacing(targetDir or targetDirection(part))
-local x,y=1920*0.5,1080*0.5
-if camera then
-local viewport=Vector2.new(1920,1080)
-pcall(function()
-viewport=camera.ViewportSize or viewport
-end)
-x=viewport.X*0.5
-y=viewport.Y*0.5
-local okProj,sp,on=pcall(function()
-return camera:WorldToViewportPoint(part.Position)
-end)
-if okProj and sp and on and tonumber(sp.Z) and sp.Z>0 then
-x=math.clamp(sp.X,0,viewport.X)
-y=math.clamp(sp.Y,0,viewport.Y)
-end
-end
+renderAim()
+local currentPart=liveTargetPart()
+local x,y=projectToScreen(currentPart or lastPart)
+local okShot=false
+local failReason=nil
+if currentPart then
 if type(mousemoveabs)=="function" then
 pcall(mousemoveabs,x,y)
 end
-local okShot=pcall(triggerbotClick,x,y,tool,hold)
+okShot=pcall(triggerbotClick,x,y,tool,hold)
 task.wait(hold)
 pcall(triggerbotRelease,x,y)
+else
+failReason="Target lost"
+end
+if okShot then
 local lookUntil=os.clock()+(U.shootLookHold or 0.35)
 while os.clock()<lookUntil do
-local livePart=nil
-if target.Parent and target.Character==targetChar then
-local okPart,lp=pcall(U.killTargetPart,targetChar)
-if okPart and lp then
-livePart=lp
-end
-end
-if livePart then
-local dir=targetDirection(livePart)
-if dir then
-targetDir=dir
-end
-if camera then
-aimCamera(livePart)
-end
-end
-if targetDir then
-applyFacing(targetDir)
-end
+renderAim()
 local remaining=lookUntil-os.clock()
 if remaining<=0 then
 break
 end
 task.wait(math.min(0.03,remaining))
 end
-if targetDir then
-applyFacing(targetDir)
+end
+finished=true
+if bound then
+pcall(function()
+RunService:UnbindFromRenderStep(aimBindName)
+end)
 end
 if camera and savedCameraCFrame then
+pcall(function()
 camera.CFrame=savedCameraCFrame
+end)
 end
 pcall(function()
 UserInputService.MouseBehavior=savedMouseBehavior
 end)
+local currentChar=player.Character
+if currentChar==myChar and currentChar.Parent then
+local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
+local currentHum=currentChar:FindFirstChildOfClass("Humanoid")
+if currentHum then
+pcall(function()
+currentHum.AutoRotate=savedAutoRotate
+end)
+end
+if currentRoot then
+pcall(function()
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+end
+end
+restorePreviousStand()
 if okShot then
 U.notify("Shoot",target.DisplayName)
+elseif failReason then
+U.notify("Shoot",failReason)
 else
 U.notify("Shoot","Could not shoot")
 end
@@ -16982,7 +17162,7 @@ U.runGkillCommand(args or "", stand and actor or nil)
 elseif command=="sgkill" then
 U.runSgkillCommand(args or "", stand and actor or nil)
 elseif command=="shoot" then
-U.runShootCommand(args or "")
+U.runShootCommand(args or "", stand and actor or nil)
 elseif command=="carry" then
 U.runCarryCommand(args or "", stand and actor or nil)
 elseif command=="drop" then
