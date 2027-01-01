@@ -12484,6 +12484,7 @@ U.killMode=nil
 U.killGunBurstHold=0.1
 U.gkillBurstHold=0.012
 U.gkillBehindDistance=4
+U.gkillCamForward=1.5
 U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
@@ -12584,7 +12585,7 @@ U.killTargetPart=function(character)
 if not character then
 return nil
 end
-for _,name in ipairs({"Head","UpperTorso","Torso","HumanoidRootPart"}) do
+for _,name in ipairs({"UpperTorso","Torso","Head","HumanoidRootPart"}) do
 local ok,part=pcall(function()
 return character:FindFirstChild(name)
 end)
@@ -13343,7 +13344,22 @@ end
 end)
 local camPos=myRoot.Position+Vector3.new(0,1.5,3)
 if generic then
-camPos=myRoot.Position+Vector3.new(0,1.5,0)
+local delta=part.Position-myRoot.Position
+local flat=Vector3.new(delta.X,0,delta.Z)
+local flatDist=flat.Magnitude
+if flatDist>0.001 then
+flat=flat.Unit
+else
+flat=myRoot.CFrame.LookVector
+flat=Vector3.new(flat.X,0,flat.Z)
+if flat.Magnitude>0.001 then
+flat=flat.Unit
+else
+flat=Vector3.new(0,0,-1)
+end
+end
+local forward=math.min(U.gkillCamForward or 1.5,math.max(0,flatDist-0.5))
+camPos=myRoot.Position+Vector3.new(0,1.5,0)+flat*forward
 end
 cam.CFrame=CFrame.lookAt(camPos,part.Position)
 pcall(function()
@@ -13378,8 +13394,11 @@ hold=U.gkillBurstHold or 0.012
 end
 local x,y=shootPoint(part)
 if generic then
+pcall(aimAt,part)
+x,y=shootPoint(part)
 local okFire=pcall(triggerbotClick,x,y,gun,hold)
 task.wait(hold)
+pcall(triggerbotRelease,x,y)
 return okFire
 end
 local started=os.clock()
