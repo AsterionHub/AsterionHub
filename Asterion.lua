@@ -6153,12 +6153,12 @@ local targetRotation=currentRoot.CFrame.Rotation
 local targetPosition=currentRoot.Position
 local liftCFrame=CFrame.new(targetPosition.X, U.floatY, targetPosition.Z) * targetRotation
 currentRoot.Anchored=false
-currentRoot.CFrame=liftCFrame
 if currentCharacter.PivotTo then
 pcall(function()
 currentCharacter:PivotTo(liftCFrame)
 end)
 end
+currentRoot.CFrame=liftCFrame
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
 local targetLook=targetRotation.LookVector
@@ -6170,7 +6170,7 @@ flatLook=flatLook.Unit
 end
 local floorRotation=CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
 currentAnchor.Anchored=false
-currentAnchor.CFrame=CFrame.new(targetPosition.X, U.floatY - TARGET_FLOAT_SEPARATION, targetPosition.Z) * floorRotation
+currentAnchor.CFrame=CFrame.new(liftCFrame.Position.X, U.floatY - TARGET_FLOAT_SEPARATION, liftCFrame.Position.Z) * floorRotation
 currentAnchor.AssemblyLinearVelocity=Vector3.zero
 currentAnchor.AssemblyAngularVelocity=Vector3.zero
 end
