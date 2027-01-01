@@ -753,6 +753,7 @@ U.standBaseCommandDefs={
 { "fling <player>", "Fling a player" },
 { "gkill <player>", "Get behind target and shoot/click with your equipped item" },
 { "sgkill <player>", "Stay in place and shoot/click the target with your equipped item" },
+{ "shoot <player>", "Shoot a player once with the currently equipped weapon" },
 { "unkill", "Stop any active kill, gkill, or sgkill" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "follow", "Walk behind the stand user at 50 walk speed" },
@@ -10976,6 +10977,7 @@ p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
 p .. "gkill <player>  —  get behind the target and shoot/click with your equipped item",
 p .. "sgkill <player>  —  stay where the stand already is and shoot/click the target",
+p .. "shoot <player>  —  shoot a player once with the currently equipped weapon",
 p .. "unkill  —  stop any active kill, gkill, or sgkill",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
@@ -14113,6 +14115,102 @@ else
 U.notify("Unkill","Not killing")
 end
 end
+U.runShootCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" then
+U.notify("Shoot","Usage: shoot <player>")
+return
+end
+if U.killActive then
+U.notify("Shoot","Kill active")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Shoot","No player matching "..raw)
+return
+end
+local targetChar=target.Character
+local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetHum or targetHum.Health<=0 then
+U.notify("Shoot","Target not ready")
+return
+end
+local part=U.killTargetPart(targetChar)
+if not part then
+U.notify("Shoot","Target not ready")
+return
+end
+local myChar=player.Character
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+if not myChar or not myRoot or not myHum or myHum.Health<=0 then
+U.notify("Shoot","Character not ready")
+return
+end
+local tool=U.killEquippedTool()
+if not tool then
+U.notify("Shoot","Equip an item first")
+return
+end
+local camera=workspace.CurrentCamera
+local savedCameraCFrame=camera and camera.CFrame
+local savedMouseBehavior=UserInputService.MouseBehavior
+local savedRootCFrame=myRoot.CFrame
+local hold=0.02
+if camera then
+local desired=CFrame.lookAt(camera.CFrame.Position,part.Position)
+pcall(function()
+UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
+end)
+camera.CFrame=desired
+local rootPos=myRoot.CFrame.Position
+local dx=part.Position.X-rootPos.X
+local dz=part.Position.Z-rootPos.Z
+if dx*dx+dz*dz>0.000001 then
+local okFace,face=pcall(CFrame.lookAt,rootPos,Vector3.new(part.Position.X,rootPos.Y,part.Position.Z))
+if okFace and face then
+myRoot.CFrame=face
+end
+end
+end
+local x,y=1920*0.5,1080*0.5
+if camera then
+local viewport=Vector2.new(1920,1080)
+pcall(function()
+viewport=camera.ViewportSize or viewport
+end)
+x=viewport.X*0.5
+y=viewport.Y*0.5
+local okProj,sp,on=pcall(function()
+return camera:WorldToViewportPoint(part.Position)
+end)
+if okProj and sp and on and tonumber(sp.Z) and sp.Z>0 then
+x=math.clamp(sp.X,0,viewport.X)
+y=math.clamp(sp.Y,0,viewport.Y)
+end
+end
+if type(mousemoveabs)=="function" then
+pcall(mousemoveabs,x,y)
+end
+local okShot=pcall(triggerbotClick,x,y,tool,hold)
+task.wait(hold)
+pcall(triggerbotRelease,x,y)
+if camera and savedCameraCFrame then
+camera.CFrame=savedCameraCFrame
+end
+pcall(function()
+UserInputService.MouseBehavior=savedMouseBehavior
+end)
+if savedRootCFrame then
+myRoot.CFrame=savedRootCFrame
+end
+if okShot then
+U.notify("Shoot",target.DisplayName)
+else
+U.notify("Shoot","Could not shoot")
+end
+end
 U.arrestStandoff=3
 U.arrestActive=false
 U.arrestToken=nil
@@ -16498,6 +16596,8 @@ elseif command=="gkill" then
 U.runGkillCommand(args or "", stand and actor or nil)
 elseif command=="sgkill" then
 U.runSgkillCommand(args or "", stand and actor or nil)
+elseif command=="shoot" then
+U.runShootCommand(args or "")
 elseif command=="unkill" then
 U.runUnkillCommand()
 elseif command=="arrest" then
