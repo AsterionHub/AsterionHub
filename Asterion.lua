@@ -6346,6 +6346,7 @@ U.followSavedSpeed=nil
 U.followHome=nil
 U.followWasAnchored=false
 U.followTarget=nil
+U.followSavedAutoRotate=nil
 U.followWalkSpeed=50
 local function stopFollow()
 if U.followConnection then
@@ -6361,6 +6362,11 @@ end)
 if U.followSavedSpeed ~=nil then
 pcall(function()
 humanoid.WalkSpeed=U.followSavedSpeed
+end)
+end
+if U.followSavedAutoRotate ~=nil then
+pcall(function()
+humanoid.AutoRotate=U.followSavedAutoRotate
 end)
 end
 end
@@ -6379,6 +6385,7 @@ U.followSavedSpeed=nil
 U.followHome=nil
 U.followWasAnchored=false
 U.followTarget=nil
+U.followSavedAutoRotate=nil
 end
 U.stopFollow=stopFollow
 local function startFollow(target)
@@ -6417,12 +6424,14 @@ U.followHumanoid=myHumanoid
 U.followSavedSpeed=myHumanoid.WalkSpeed
 U.followHome=myRoot.CFrame
 U.followWasAnchored=myRoot.Anchored
+U.followSavedAutoRotate=myHumanoid.AutoRotate
 U.followTarget=target
 myRoot.Anchored=false
 myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
 pcall(function()
 myHumanoid.WalkSpeed=U.followWalkSpeed or 50
+myHumanoid.AutoRotate=false
 end)
 local connection=nil
 local lastGoal=nil
@@ -6448,6 +6457,11 @@ if humanoid.WalkSpeed ~=speed then
 pcall(function()
 humanoid.WalkSpeed=speed
 end)
+end
+local look=targetRoot.CFrame.LookVector
+if look.Magnitude>0.001 then
+local position=root.CFrame.Position
+root.CFrame=CFrame.lookAt(position,position+look) * CFrame.Angles(0, U.spinAngle or 0, 0)
 end
 local goal=(targetRoot.CFrame * CFrame.new(-2.5, 0, 4)).Position
 local now=os.clock()
@@ -11660,7 +11674,7 @@ end
 if dt <=0 then
 return
 end
-if U.wgotoActive or U.flingActive or U.flingRoot ~=nil or U.orbitConnection ~=nil or U.followConnection ~=nil or U.floatConnection ~=nil then
+if U.wgotoActive or U.flingActive or U.flingRoot ~=nil or U.orbitConnection ~=nil or U.floatConnection ~=nil then
 return
 end
 local character=player.Character
