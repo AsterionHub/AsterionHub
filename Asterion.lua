@@ -762,7 +762,6 @@ U.standCommandDefs={
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
 { "reset", "Force reset your character" },
-{ "prisonlifecommands", "Unlock Prison Life commands in any game" },
 { "armory", "Gather the free guns from the prison armory" },
 { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" },
 { "taze <player>", "Shoot a target with the stand's Taser (Guards)" },
