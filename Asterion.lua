@@ -649,6 +649,7 @@ U.pendingPrefix=false
 U.chatPrefix=";"
 U.standUsername=""
 U.standPrefix="."
+U.promotedPlayers={}
 U.standBaseMode="summon"
 U.standModeWanted=false
 U.spinEnabled=false
@@ -754,6 +755,8 @@ U.standBaseCommandDefs={
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed] [player]", "Float under the stand user or a named player; lifts you if no target" },
 { "say <message>", "Make the stand say a message in chat" },
+{ "promote <player>", "Let a player run stand commands (not summon/vanish)" },
+{ "revoke <player>", "Remove a player's stand command access" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
@@ -2531,6 +2534,16 @@ end
 end
 return nil
 end
+local function encodePromotedPlayers()
+local entries={}
+for userId, name in pairs(U.promotedPlayers) do
+if type(userId)=="number" and type(name)=="string" and name:match("^[%w_]+$") then
+entries[#entries+1]=tostring(userId) .. ":" .. name
+end
+end
+table.sort(entries)
+return table.concat(entries, ",")
+end
 saveSettings=function()
 if type(writefile) ~="function" then
 return
@@ -2588,6 +2601,7 @@ local lines={
 "prisoncommands=" .. (U.forcePrisonCommands and "1" or "0"),
 "standuser=" .. tostring(U.standUsername),
 "standprefix=" .. tostring(U.standPrefix),
+"promoted=" .. encodePromotedPlayers(),
 "triggerbot=" .. (U.triggerbotEnabled and "1" or "0"),
 "triggerbotdelay=" .. tostring(U.triggerbotDelay),
 "triggerbotteam=" .. (U.triggerbotTeamCheck and "1" or "0"),
@@ -2710,6 +2724,17 @@ end
 elseif key=="standprefix" then
 if #value >=1 and #value <=2 and not value:match("%s") then
 U.standPrefix=value
+end
+elseif key=="promoted" then
+U.promotedPlayers={}
+for entry in value:gmatch("[^,]+") do
+local id, name=entry:match("^(%d+):([%w_]+)$")
+if id and name and #name <=32 then
+local userId=tonumber(id)
+if userId then
+U.promotedPlayers[userId]=name
+end
+end
 end
 elseif key=="prisoncommands" then
 U.forcePrisonCommands=value=="1"
@@ -10752,6 +10777,8 @@ p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
 p .. "float [speed] [player]  —  float under the stand user or a named player; lifts you if no target",
 p .. "say <message>  —  make the stand say a message in chat",
+p .. "promote <player>  —  let a player run stand commands (not summon/vanish)",
+p .. "revoke <player>  —  remove a player's stand command access",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -15852,6 +15879,76 @@ U.spinEnabled=true
 U.notify(string.format("Spin speed %g turns/sec", speed), true)
 end
 end
+elseif command=="promote" then
+local raw=(args or ""):match("^%s*(.-)%s*$")
+if raw=="" then
+U.notify("Promote", "Usage: promote <player>")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Promote", "No player matching " .. raw)
+return
+end
+if target.Name:lower()==(U.standUsername or ""):lower() then
+U.notifyAction("Promote", target.DisplayName .. " already has access", true)
+return
+end
+if U.promotedPlayers[target.UserId] then
+U.notifyAction("Promote", target.DisplayName .. " is already promoted", true)
+return
+end
+U.promotedPlayers[target.UserId]=target.Name
+saveSettings()
+U.notifyAction("Promote", target.DisplayName .. " can now run stand commands", true)
+elseif command=="revoke" then
+local raw=(args or ""):match("^%s*(.-)%s*$")
+if raw=="" then
+U.notify("Revoke", "Usage: revoke <player>")
+return
+end
+local query=raw:lower()
+local target=U.matchPlayerQuery(raw)
+if target then
+if U.promotedPlayers[target.UserId] then
+U.promotedPlayers[target.UserId]=nil
+saveSettings()
+U.notifyAction("Revoke", target.DisplayName .. " lost stand command access", true)
+else
+U.notifyAction("Revoke", target.DisplayName .. " is not promoted", false)
+end
+return
+end
+local exactId=nil
+local exactName=nil
+for userId, name in pairs(U.promotedPlayers) do
+if type(name)=="string" and name:lower()==query then
+exactId,exactName=userId,name
+break
+end
+end
+if exactName==nil then
+local matches={}
+for userId, name in pairs(U.promotedPlayers) do
+if type(name)=="string" and (name:lower():sub(1, #query)==query or name:lower():find(query, 1, true)) then
+matches[#matches+1]={ id=userId, name=name }
+end
+end
+if #matches==1 then
+exactId=matches[1].id
+exactName=matches[1].name
+elseif #matches>1 then
+U.notify("Revoke", "Multiple promoted players match " .. raw)
+return
+end
+end
+if exactName==nil then
+U.notify("Revoke", "No promoted player matching " .. raw)
+return
+end
+U.promotedPlayers[exactId]=nil
+saveSettings()
+U.notifyAction("Revoke", tostring(exactName) .. " lost stand command access", true)
 elseif command=="say" then
 local message=(args or ""):match("^%s*(.-)%s*$")
 if message=="" then
@@ -15936,7 +16033,43 @@ U.showChatHelp()
 end
 end
 end
-U.runChatCommand=function(command, args, stand)
+U.standOwnerOnlyCommands={
+summon=true,
+fsummon=true,
+vanish=true,
+fvanish=true,
+fix=true,
+promote=true,
+revoke=true,
+}
+U.standSenderAccess=function(sender)
+if not sender or type(sender.Name) ~="string" then
+return false, false
+end
+local username=U.standUsername
+if type(username) ~="string" or username=="" then
+return false, false
+end
+if sender.Name:lower()==username:lower() then
+return true, true
+end
+if type(U.promotedPlayers)=="table" and sender.UserId ~=nil and U.promotedPlayers[sender.UserId] then
+return true, false
+end
+return false, false
+end
+U.checkStandCommandAccess=function(command, stand, isOwner)
+if not stand or isOwner then
+return true
+end
+if U.standOwnerOnlyCommands[command] then
+U.notifyAction("Stand", "Owner only", false)
+return false
+end
+return true
+end
+U.runChatCommand=function(command, args, stand, sender, isOwner)
+if not U.checkStandCommandAccess(command, stand, isOwner) then return end
 if command=="protect" then U.runProtectCommand(args or "") return end
 if command=="sentry" then U.runSentryCommand(args or "") return end
 if command=="sky" then U.runSkyCommand(args or "") return end
@@ -15992,8 +16125,8 @@ U.handleStandMessage=function(sender, message)
 if not sender or type(message) ~="string" then
 return
 end
-local username=U.standUsername
-if username=="" or sender.Name:lower() ~=username:lower() then
+local allowed, isOwner=U.standSenderAccess(sender)
+if not allowed then
 return
 end
 local prefix=U.standPrefix
@@ -16020,7 +16153,7 @@ local command, args=trimmed:sub(#prefix + 1):match("^%s*(%S+)%s*(.-)%s*$")
 if not command then
 return
 end
-U.runChatCommand(command:lower(), args or "", true)
+U.runChatCommand(command:lower(), args or "", true, sender, isOwner)
 end
 player.Chatted:Connect(function(message)
 local trimmed=message:match("^%s*(.-)%s*$")
@@ -16057,7 +16190,7 @@ local command, args=trimmed:sub(#prefix + 1):match("^%s*(%S+)%s*(.-)%s*$")
 if not command then
 return
 end
-U.runChatCommand(command:lower(), args or "", false)
+U.runChatCommand(command:lower(), args or "", false, player, true)
 end)
 local function bindStandPlayer(target)
 if U.standConnections[target] then
