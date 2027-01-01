@@ -5819,6 +5819,8 @@ U.floatLiftTarget=nil
 U.floatAnchorRoot=nil
 U.floatAnchorHome=nil
 U.floatAnchorWasAnchored=false
+U.floatAnchorHumanoid=nil
+U.floatAnchorSavedAutoRotate=nil
 U.floatBaseX=0
 U.floatBaseZ=0
 U.floatY=0
@@ -5857,6 +5859,12 @@ end
 U.floatAnchorRoot.AssemblyLinearVelocity=Vector3.zero
 U.floatAnchorRoot.AssemblyAngularVelocity=Vector3.zero
 end
+local anchorHumanoid=U.floatAnchorHumanoid
+if anchorHumanoid and anchorHumanoid.Parent and U.floatAnchorSavedAutoRotate ~=nil then
+pcall(function()
+anchorHumanoid.AutoRotate=U.floatAnchorSavedAutoRotate
+end)
+end
 local humanoid=U.floatHumanoid
 if humanoid and humanoid.Parent and U.floatSavedAutoRotate ~=nil then
 pcall(function()
@@ -5873,6 +5881,8 @@ U.floatLiftTarget=nil
 U.floatAnchorRoot=nil
 U.floatAnchorHome=nil
 U.floatAnchorWasAnchored=false
+U.floatAnchorHumanoid=nil
+U.floatAnchorSavedAutoRotate=nil
 end
 U.stopFloat=stopFloat
 local function startFloat(target)
@@ -6083,6 +6093,16 @@ end)
 U.floatAnchorRoot=myRoot
 U.floatAnchorHome=myRoot.CFrame
 U.floatAnchorWasAnchored=myRoot.Anchored
+U.floatAnchorHumanoid=myChar:FindFirstChildOfClass("Humanoid")
+if U.floatAnchorHumanoid then
+U.floatAnchorSavedAutoRotate=U.floatAnchorHumanoid.AutoRotate
+pcall(function()
+U.floatAnchorHumanoid.AutoRotate=false
+end)
+else
+U.floatAnchorSavedAutoRotate=nil
+end
+U.floatRotation=root.CFrame.Rotation
 U.floatY=root.Position.Y+TARGET_FLOAT_LIFT
 U.floatLastTime=os.clock()
 root.Anchored=false
@@ -6109,6 +6129,7 @@ end)
 newRoot.Anchored=false
 newRoot.AssemblyLinearVelocity=Vector3.zero
 newRoot.AssemblyAngularVelocity=Vector3.zero
+U.floatRotation=newRoot.CFrame.Rotation
 U.floatY=newRoot.Position.Y+TARGET_FLOAT_LIFT
 U.floatLastTime=now
 end
@@ -6149,7 +6170,7 @@ elseif dt > 0.1 then
 dt=0.1
 end
 U.floatY=(U.floatY or currentRoot.Position.Y) + dt * U.floatSpeed
-local targetRotation=currentRoot.CFrame.Rotation
+local targetRotation=U.floatRotation or currentRoot.CFrame.Rotation
 local targetPosition=currentRoot.Position
 local liftCFrame=CFrame.new(targetPosition.X, U.floatY, targetPosition.Z) * targetRotation
 currentRoot.Anchored=false
