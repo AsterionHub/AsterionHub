@@ -745,7 +745,7 @@ U.standDivider.BackgroundTransparency=0.9
 U.standDivider.BorderSizePixel=0
 U.standDivider.Parent=U.standBox
 label(U.standBox, "Commands", UDim2.fromOffset(180, 20), UDim2.fromOffset(214, 10), U.FONT_MEDIUM, 13, U.LABEL_TEXT)
-U.standCommandDefs={
+U.standBaseCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
@@ -762,22 +762,59 @@ U.standCommandDefs={
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
 { "reset", "Force reset your character" },
+}
+U.standPrisonCommandDefs={
 { "armory", "Gather the free guns from the prison armory" },
 { "arrest <player>", "Handcuff a criminal or hostile inmate (Guards)" },
 { "taze <player>", "Shoot a target with the stand's Taser (Guards)" },
 { "team <name>", "Switch team, then re-summon or re-vanish" },
 { "heal", "Grab food from the cafeteria and eat it" },
 }
-if U.inFlingGame then
-table.insert(U.standCommandDefs, { "sky <player>", "Hold a player 20,000 studs up for 5s" })
-table.insert(U.standCommandDefs, { "slam [player]", "Slam a held or named player into the ground" })
-table.insert(U.standCommandDefs, { "toss [player] [power]", "Launch a held or named player forward" })
-end
-table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
-table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
-table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
-table.insert(U.standCommandDefs, { "help", "Show command help" })
+U.standFlingCommandDefs={
+{ "sky <player>", "Hold a player 20,000 studs up for 5s" },
+{ "slam [player]", "Slam a held or named player into the ground" },
+{ "toss [player] [power]", "Launch a held or named player forward" },
+}
+U.standTailCommandDefs={
+{ "equip <number>", "Equip the tool in hotbar slot 1-10" },
+{ "prefix", "Show the current prefix" },
+{ "prefix set <new>", "Change the command prefix" },
+{ "help", "Show command help" },
+}
+U.standCommandDefs={}
 U.standCommandLabels={}
+U.standCommandDescLabels={}
+U.buildStandCommandDefs=function()
+local defs={}
+local function add(entries)
+for _, entry in ipairs(entries) do
+defs[#defs+1]=entry
+end
+end
+add(U.standBaseCommandDefs)
+if U.inPrisonGame or U.forcePrisonCommands==true then
+add(U.standPrisonCommandDefs)
+end
+if U.inFlingGame then
+add(U.standFlingCommandDefs)
+end
+add(U.standTailCommandDefs)
+return defs
+end
+U.rebuildStandCommandList=function()
+for _, old in ipairs(U.standCommandLabels) do
+if old and old.Destroy then
+old:Destroy()
+end
+end
+for _, old in ipairs(U.standCommandDescLabels) do
+if old and old.Destroy then
+old:Destroy()
+end
+end
+U.standCommandDefs=U.buildStandCommandDefs()
+U.standCommandLabels={}
+U.standCommandDescLabels={}
 local standCommandCount=#U.standCommandDefs
 local compactStandList=standCommandCount>20
 local denseStandList=standCommandCount>22
@@ -796,7 +833,10 @@ commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
 local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, standDescHeight), UDim2.fromOffset(214, rowY + standDescOffset), U.FONT, standDescTextSize, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
+U.standCommandDescLabels[index]=descriptionLabel
 end
+end
+U.rebuildStandCommandList()
 U.refreshStandUI=function()
 U.standUserBox.Text=U.standUsername
 U.standUserStatus.Text=U.standUsername ~="" and ("Active: " .. U.standUsername) or "No user set"
@@ -4429,6 +4469,7 @@ end)
 end
 loadSettings()
 U.setUIScaleSlider(U.uiScaleValue)
+U.rebuildStandCommandList()
 U.refreshStandUI()
 U.applyAppearance=function(target)
 local char=target or player.Character
@@ -10690,14 +10731,18 @@ p .. "dance  —  run /e dance every 2 seconds",
 p .. "rejoin  —  rejoin the server",
 p .. "reset  —  force reset your character",
 p .. "prisonlifecommands [on|off]  —  unlock Prison Life commands in any game",
+p .. "prefix  —  show the current prefix",
+p .. "prefix set <char>  —  change the chat prefix",
+}, "\n")
+if U.inPrisonGame or U.forcePrisonCommands==true then
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. table.concat({
 p .. "armory  —  gather the free guns from the prison armory",
 p .. "arrest <player>  —  handcuff a criminal or hostile inmate (Guards)",
 p .. "taze <player>  —  shoot a target with the stand's Taser (Guards)",
 p .. "team <name>  —  switch team and re-summon or re-vanish",
 p .. "heal  —  grab food from the cafeteria and eat it",
-p .. "prefix  —  show the current prefix",
-p .. "prefix set <char>  —  change the chat prefix",
 }, "\n")
+end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
 if U.inFlingGame then
@@ -15500,6 +15545,12 @@ U.passiveReloadEnabled=U.inPrisonGame==true
 end
 if U.ensurePassiveReloadLoop then
 U.ensurePassiveReloadLoop()
+end
+if U.rebuildStandCommandList then
+U.rebuildStandCommandList()
+if U.refreshStandUI then
+U.refreshStandUI()
+end
 end
 saveSettings()
 U.notifyAction("Prison Life Commands",enable and "Unlocked in any game" or "Locked outside Prison Life",enable)
