@@ -761,7 +761,7 @@ U.standCommandDefs={
 { "reset", "Force reset your character" },
 }
 if U.inPrisonGame then
-table.insert(U.standCommandDefs, { "armory", "Gather all guns from the prison armory" })
+table.insert(U.standCommandDefs, { "armory", "Gather the free guns from the prison armory" })
 end
 table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
 table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
@@ -5761,6 +5761,7 @@ wanted=true
 end
 return wanted, U.standBaseMode or "summon"
 end
+U.currentStandBaseState=currentStandBaseState
 local function stopFloat()
 if U.floatConnection then
 U.floatConnection:Disconnect()
@@ -10559,7 +10560,7 @@ p .. "prefix  —  show the current prefix",
 p .. "prefix set <char>  —  change the chat prefix",
 }, "\n")
 if U.inPrisonGame then
-U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather all guns from the police armory"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather the free guns from the prison armory"
 end
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
 U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
@@ -11198,7 +11199,8 @@ end
 U.danceNextAt=now + 2
 U.sendDanceEmote()
 end)
-U.armoryGunOrder={"M9","MP5","Remington 870","M4A1","M700","Revolver"}
+U.armoryGunOrder={"M9","MP5","Remington 870"}
+U.armoryPaidGunSet={["M4A1"]=true,["M700"]=true,["Revolver"]=true,["FAL"]=true}
 U.armoryGunSet={}
 U.armoryGunRank={}
 for index, name in ipairs(U.armoryGunOrder) do
@@ -11402,7 +11404,7 @@ end
 U.armoryBuildEntries=function()
 local givers=U.armoryFindModernGivers()
 local anchor=U.armoryCenter
-for _, name in ipairs({"M4A1","MP5","M700","Revolver"}) do
+for _, name in ipairs({"MP5","Remington 870","M9","M4A1","M700","Revolver"}) do
 local best=nil
 local bestDistance=math.huge
 for _, giver in ipairs(givers) do
@@ -11422,7 +11424,7 @@ end
 local entries={}
 for _, giver in ipairs(givers) do
 local distance=(giver.pos - anchor).Magnitude
-if distance <= U.armoryRadius then
+if distance <= U.armoryRadius and U.armoryGunSet[giver.name] and not U.armoryPaidGunSet[giver.name] then
 local existing=entries[giver.name]
 if not existing then
 entries[giver.name]={ name=giver.name, modern=giver, modernDistance=distance }
@@ -11437,7 +11439,7 @@ local legacyGiver=prisonItems and prisonItems:FindFirstChild("giver")
 if legacyGiver then
 for _, item in ipairs(legacyGiver:GetChildren()) do
 local name=U.armoryNormalizeWeapon(item.Name)
-if name and (U.armoryGunSet[name] or entries[name]) then
+if name and U.armoryGunSet[name] and not U.armoryPaidGunSet[name] then
 local pickup=item:FindFirstChild("ITEMPICKUP",true)
 if not pickup and item:IsA("BasePart") then
 pickup=item
@@ -11509,6 +11511,21 @@ if not character or not humanoid or not root or humanoid.Health<=0 then
 U.notifyAction("Armory","Character not ready",false)
 return
 end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
 U.stopAllStandTasks()
 character=player.Character
 humanoid=character and character:FindFirstChildOfClass("Humanoid")
@@ -11519,6 +11536,7 @@ return
 end
 local entries=U.armoryBuildEntries()
 if #entries==0 then
+restorePreviousStand()
 U.notifyAction("Armory","No armory guns found",false)
 return
 end
@@ -11759,11 +11777,13 @@ U.notifyAction("Armory",summary,#failed==0)
 if #failed>0 then
 U.notifyAction("Armory failed",table.concat(failed,", "),false)
 end
+restorePreviousStand()
 end)
 if not ok then
 finish(true)
 warn("[Asterion] armory failed:",err)
 U.notifyAction("Armory","Stopped: script error",false)
+restorePreviousStand()
 end
 end)
 end
