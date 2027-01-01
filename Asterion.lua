@@ -754,7 +754,7 @@ U.standBaseCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float [speed] [player]", "Float under user or lift a named player" },
+{ "float [speed] [player]", "Float under user or lift yourself / a named player" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "sentry", "Auto-kill stand user attackers / rerun stops" },
@@ -5812,7 +5812,6 @@ U.floatHome=nil
 U.floatWasAnchored=false
 U.floatHumanoid=nil
 U.floatSavedAutoRotate=nil
-U.floatSavedPlatformStand=nil
 U.floatSpeed=4
 U.floatResumeStand=false
 U.floatResumeMode=nil
@@ -5853,16 +5852,10 @@ pcall(function()
 humanoid.AutoRotate=U.floatSavedAutoRotate
 end)
 end
-if humanoid and humanoid.Parent and U.floatSavedPlatformStand ~=nil then
-pcall(function()
-humanoid.PlatformStand=U.floatSavedPlatformStand
-end)
-end
 U.floatRoot=nil
 U.floatHome=nil
 U.floatHumanoid=nil
 U.floatSavedAutoRotate=nil
-U.floatSavedPlatformStand=nil
 U.floatResumeStand=false
 U.floatResumeMode=nil
 U.floatLiftTarget=nil
@@ -6031,17 +6024,15 @@ U.floatHome=root.CFrame
 U.floatWasAnchored=root.Anchored
 U.floatHumanoid=humanoid
 U.floatSavedAutoRotate=humanoid.AutoRotate
-U.floatSavedPlatformStand=humanoid.PlatformStand==true
 pcall(function()
 humanoid.AutoRotate=false
-humanoid.PlatformStand=true
 end)
 U.floatBaseX=root.Position.X
 U.floatBaseZ=root.Position.Z
 U.floatY=root.Position.Y
 U.floatRotation=root.CFrame.Rotation
 U.floatLastTime=os.clock()
-root.Anchored=true
+root.Anchored=false
 root.AssemblyLinearVelocity=Vector3.zero
 root.AssemblyAngularVelocity=Vector3.zero
 local function bindRoot(newCharacter, newRoot, newHumanoid, now)
@@ -6051,27 +6042,20 @@ pcall(function()
 oldHumanoid.AutoRotate=U.floatSavedAutoRotate
 end)
 end
-if oldHumanoid and oldHumanoid.Parent and U.floatSavedPlatformStand ~=nil then
-pcall(function()
-oldHumanoid.PlatformStand=U.floatSavedPlatformStand
-end)
-end
 U.floatRoot=newRoot
 U.floatHome=newRoot.CFrame
 U.floatWasAnchored=newRoot.Anchored
 U.floatHumanoid=newHumanoid
 U.floatSavedAutoRotate=newHumanoid.AutoRotate
-U.floatSavedPlatformStand=newHumanoid.PlatformStand==true
 pcall(function()
 newHumanoid.AutoRotate=false
-newHumanoid.PlatformStand=true
 end)
 U.floatBaseX=newRoot.Position.X
 U.floatBaseZ=newRoot.Position.Z
 U.floatY=newRoot.Position.Y
 U.floatRotation=newRoot.CFrame.Rotation
 U.floatLastTime=now
-newRoot.Anchored=true
+newRoot.Anchored=false
 newRoot.AssemblyLinearVelocity=Vector3.zero
 newRoot.AssemblyAngularVelocity=Vector3.zero
 end
@@ -6106,7 +6090,7 @@ dt=0.1
 end
 U.floatY=(U.floatY or currentRoot.Position.Y) + dt * U.floatSpeed
 local liftCFrame=CFrame.new(U.floatBaseX, U.floatY, U.floatBaseZ) * U.floatRotation
-currentRoot.Anchored=true
+currentRoot.Anchored=false
 currentRoot.CFrame=liftCFrame
 if currentCharacter.PivotTo then
 pcall(function()
@@ -6116,7 +6100,8 @@ end
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
 end
-U.floatConnection=RunService.Heartbeat:Connect(stepLift)
+local liftEvent=RunService.RenderStepped or RunService.Heartbeat
+U.floatConnection=liftEvent:Connect(stepLift)
 stepLift()
 return U.floatConnection~=nil
 end
@@ -10741,7 +10726,7 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
-p .. "float [speed] [player]  —  float under the stand user, or lift a named player",
+p .. "float [speed] [player]  —  float under the stand user, or lift yourself / a named player",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -15675,9 +15660,9 @@ U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
 return
 end
 target=U.findStandPlayer()
-if not target then
-U.notify("Float", "Stand user not in server")
-return
+if not target or target==player then
+target=player
+liftMode=true
 end
 else
 local first, rest=raw:match("^(%S+)%s*(.-)%s*$")
@@ -15696,11 +15681,12 @@ U.notify(string.format("Float speed %g studs/sec", speed), true)
 return
 end
 target=U.findStandPlayer()
-if not target then
-U.notify("Float", "Stand user not in server")
-return
-end
+if not target or target==player then
+target=player
+liftMode=true
+else
 liftMode=false
+end
 else
 if rest:lower()=="me" or rest:lower()=="self" then
 target=player
