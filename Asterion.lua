@@ -752,7 +752,7 @@ U.standBaseCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float [speed] [player]", "Float under the stand user or a named player; lifts you if no target" },
+{ "float [speed] [player]", "Float under the stand user, float a named player using the stand, or lift yourself" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
@@ -5998,6 +5998,159 @@ follow()
 end)
 follow()
 end
+local function connectFloatStep(step)
+local liftConnection=nil
+if RunService.BindToRenderStep and Enum and Enum.RenderPriority and Enum.RenderPriority.Last then
+local bound=pcall(function()
+RunService:BindToRenderStep("AsterionFloatLift", Enum.RenderPriority.Last.Value, step)
+end)
+if bound then
+liftConnection={Disconnect=function()
+if RunService.UnbindFromRenderStep then
+pcall(function()
+RunService:UnbindFromRenderStep("AsterionFloatLift")
+end)
+end
+end}
+end
+end
+if not liftConnection then
+local liftEvent=RunService.RenderStepped or RunService.Heartbeat
+liftConnection=liftEvent:Connect(step)
+end
+return liftConnection
+end
+local function startFloatUsingStand(target)
+if not target or target==player or target.Parent==nil then
+return false
+end
+local anchorChar=player.Character
+local anchorRoot=anchorChar and anchorChar:FindFirstChild("HumanoidRootPart")
+local character=target.Character
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+local root=character and (character:FindFirstChild("HumanoidRootPart") or (humanoid and humanoid.RootPart) or character.PrimaryPart)
+if not anchorRoot or not character or not root or not humanoid or humanoid.Health<=0 then
+return false
+end
+local resumeStand,resumeMode=currentStandBaseState()
+if U.flyEnabled then
+stopFly()
+end
+stopFling()
+stopOrbit()
+stopStand()
+stopVanish()
+stopFVanish()
+if U.stopWGoto then
+U.stopWGoto()
+end
+stopFloat()
+if U.stopAnnoy then
+U.stopAnnoy()
+end
+U.floatResumeStand=resumeStand
+U.floatResumeMode=resumeMode
+U.floatLiftTarget=target
+U.standModeWanted=false
+U.setOrbitPanelOpen(false)
+U.floatRoot=root
+U.floatHome=root.CFrame
+U.floatWasAnchored=root.Anchored
+U.floatHumanoid=humanoid
+U.floatSavedAutoRotate=humanoid.AutoRotate
+pcall(function()
+humanoid.AutoRotate=false
+end)
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+U.floatY=anchorRoot.Position.Y + FLOAT_START_OFFSET
+U.floatLastTime=os.clock()
+local function bindTarget(newCharacter,newRoot,newHumanoid,now)
+local oldHumanoid=U.floatHumanoid
+if oldHumanoid and oldHumanoid.Parent and U.floatSavedAutoRotate ~=nil then
+pcall(function()
+oldHumanoid.AutoRotate=U.floatSavedAutoRotate
+end)
+end
+U.floatRoot=newRoot
+U.floatHome=newRoot.CFrame
+U.floatWasAnchored=newRoot.Anchored
+U.floatHumanoid=newHumanoid
+U.floatSavedAutoRotate=newHumanoid.AutoRotate
+pcall(function()
+newHumanoid.AutoRotate=false
+end)
+newRoot.Anchored=false
+newRoot.AssemblyLinearVelocity=Vector3.zero
+newRoot.AssemblyAngularVelocity=Vector3.zero
+U.floatY=newRoot.Position.Y
+U.floatLastTime=now
+end
+local function stepUsingStand()
+if not U.floatConnection then
+return
+end
+local currentTarget=U.floatLiftTarget
+if not currentTarget or currentTarget.Parent==nil then
+stopFloat()
+return
+end
+local currentCharacter=currentTarget.Character
+local currentHumanoid=currentCharacter and currentCharacter:FindFirstChildOfClass("Humanoid")
+local currentRoot=currentCharacter and (currentCharacter:FindFirstChild("HumanoidRootPart") or (currentHumanoid and currentHumanoid.RootPart) or currentCharacter.PrimaryPart)
+if not currentCharacter or not currentRoot or not currentHumanoid or currentHumanoid.Health<=0 then
+stopFloat()
+U.notify("Float","Ended")
+return
+end
+local now=os.clock()
+if currentRoot~=U.floatRoot then
+bindTarget(currentCharacter,currentRoot,currentHumanoid,now)
+now=os.clock()
+end
+local myCharacter=player.Character
+local currentAnchor=myCharacter and myCharacter:FindFirstChild("HumanoidRootPart")
+if not currentAnchor then
+stopFloat()
+U.notify("Float","Ended")
+return
+end
+local dt=now - (U.floatLastTime or now)
+U.floatLastTime=now
+if dt < 0 then
+dt=0
+elseif dt > 0.1 then
+dt=0.1
+end
+U.floatY=(U.floatY or (currentAnchor.Position.Y + FLOAT_START_OFFSET)) + dt * U.floatSpeed
+local anchorLook=currentAnchor.CFrame.LookVector
+local flatLook=Vector3.new(anchorLook.X, 0, anchorLook.Z)
+if flatLook.Magnitude < 0.001 then
+flatLook=Vector3.new(0, 0, -1)
+else
+flatLook=flatLook.Unit
+end
+local floorRotation=CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
+local liftCFrame=CFrame.new(currentAnchor.Position.X, U.floatY, currentAnchor.Position.Z) * floorRotation
+currentRoot.Anchored=false
+currentRoot.CFrame=liftCFrame
+if currentCharacter.PivotTo then
+pcall(function()
+currentCharacter:PivotTo(liftCFrame)
+end)
+end
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end
+U.floatConnection=connectFloatStep(stepUsingStand)
+if not U.floatConnection then
+stopFloat()
+return false
+end
+stepUsingStand()
+return U.floatConnection~=nil
+end
 local function startFloatLift(target)
 if not target or target.Parent==nil then
 return false
@@ -6100,26 +6253,11 @@ end
 currentRoot.AssemblyLinearVelocity=Vector3.zero
 currentRoot.AssemblyAngularVelocity=Vector3.zero
 end
-local liftConnection=nil
-if RunService.BindToRenderStep and Enum and Enum.RenderPriority and Enum.RenderPriority.Last then
-local bound=pcall(function()
-RunService:BindToRenderStep("AsterionFloatLift", Enum.RenderPriority.Last.Value, stepLift)
-end)
-if bound then
-liftConnection={Disconnect=function()
-if RunService.UnbindFromRenderStep then
-pcall(function()
-RunService:UnbindFromRenderStep("AsterionFloatLift")
-end)
+U.floatConnection=connectFloatStep(stepLift)
+if not U.floatConnection then
+stopFloat()
+return false
 end
-end}
-end
-end
-if not liftConnection then
-local liftEvent=RunService.RenderStepped or RunService.Heartbeat
-liftConnection=liftEvent:Connect(stepLift)
-end
-U.floatConnection=liftConnection
 stepLift()
 return U.floatConnection~=nil
 end
@@ -10742,7 +10880,7 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
-p .. "float [speed] [player]  —  float under the stand user or a named player; lifts you if no target",
+p .. "float [speed] [player]  —  float under the stand user, float a named player using the stand, or lift yourself",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -15685,6 +15823,7 @@ return
 end
 local target=nil
 local liftMode=false
+local targetFloatMode=false
 local speed=nil
 if raw=="" then
 if U.floatConnection then
@@ -15730,6 +15869,7 @@ U.notify("Float", "No player matching "..rest)
 return
 end
 liftMode=(target==player)
+targetFloatMode=not liftMode
 end
 else
 if rawLower=="me" or rawLower=="self" then
@@ -15742,6 +15882,7 @@ U.notify("Float", "No player matching "..raw)
 return
 end
 liftMode=(target==player)
+targetFloatMode=not liftMode
 end
 end
 if liftMode then
@@ -15749,6 +15890,17 @@ if speed ~=nil then
 U.floatSpeed=speed
 end
 if startFloatLift(target) then
+U.notify("Float "..target.DisplayName..string.format(" %g studs/sec", U.floatSpeed), true)
+else
+U.notify("Float", "Character not ready")
+end
+return
+end
+if targetFloatMode then
+if speed ~=nil then
+U.floatSpeed=speed
+end
+if startFloatUsingStand(target) then
 U.notify("Float "..target.DisplayName..string.format(" %g studs/sec", U.floatSpeed), true)
 else
 U.notify("Float", "Character not ready")
