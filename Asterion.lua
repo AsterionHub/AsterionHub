@@ -15,6 +15,8 @@ U.PILGRAMMED_PLACE_ID=6735572261
 U.inPilgrammedGame=game.PlaceId==U.PILGRAMMED_PLACE_ID
 U.CAC_PLACE_ID=7041939546
 U.inCacGame=game.PlaceId==U.CAC_PLACE_ID
+U.PRISON_PLACE_ID=155615604
+U.inPrisonGame=game.PlaceId==U.PRISON_PLACE_ID
 if type(getgenv)=="function" then
 pcall(function()
 local env=getgenv()
@@ -757,17 +759,21 @@ U.standCommandDefs={
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
 { "reset", "Force reset your character" },
-{ "prefix", "Show the current prefix" },
-{ "prefix set <new>", "Change the command prefix" },
-{ "help", "Show command help" },
 }
+if U.inPrisonGame then
+table.insert(U.standCommandDefs, { "armory", "Gather all guns from the prison armory" })
+end
+table.insert(U.standCommandDefs, { "equip <number>", "Equip the tool in hotbar slot 1-10" })
+table.insert(U.standCommandDefs, { "prefix", "Show the current prefix" })
+table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefix" })
+table.insert(U.standCommandDefs, { "help", "Show command help" })
 U.standCommandLabels={}
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=40 + (index - 1) * 23
-local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 13), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 12, U.TITLE_TEXT)
+local rowY=40 + (index - 1) * 20
+local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 12), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 11, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
-local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, 11), UDim2.fromOffset(214, rowY + 13), U.FONT, 10, U.KNOB_OFF)
+local descriptionLabel=label(U.standBox, entry[2], UDim2.fromOffset(300, 9), UDim2.fromOffset(214, rowY + 12), U.FONT, 9, U.KNOB_OFF)
 descriptionLabel.TextTruncate=Enum.TextTruncate.AtEnd
 end
 U.refreshStandUI=function()
@@ -10487,7 +10493,7 @@ U.chatHelpFrame=Instance.new("Frame")
 U.chatHelpFrame.Name="ChatHelpFrame"
 U.chatHelpFrame.AnchorPoint=Vector2.new(0.5, 0.5)
 U.chatHelpFrame.Position=UDim2.fromScale(0.5, 0.5)
-U.chatHelpFrame.Size=UDim2.fromOffset(360, 480)
+U.chatHelpFrame.Size=UDim2.fromOffset(360, 520)
 U.chatHelpFrame.BackgroundColor3=U.PANEL
 U.chatHelpFrame.BackgroundTransparency=0.04
 U.chatHelpFrame.BorderSizePixel=0
@@ -10551,8 +10557,12 @@ p .. "rejoin  —  rejoin the server",
 p .. "reset  —  force reset your character",
 p .. "prefix  —  show the current prefix",
 p .. "prefix set <char>  —  change the chat prefix",
-p .. "help  —  show this window",
 }, "\n")
+if U.inPrisonGame then
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "armory  —  gather all guns from the police armory"
+end
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "equip <number>  —  equip the tool in hotbar slot 1-10"
+U.chatHelpBody.Text=U.chatHelpBody.Text .. "\n" .. p .. "help  —  show this window"
 if U.inFlingGame then
 U.chatHelpBody.Text=p .. "sky <player>  —  grab a player and hold them 20,000 studs up for 5s\n" .. U.chatHelpBody.Text
 end
@@ -11017,6 +11027,9 @@ end
 return nil
 end
 U.stopAllStandTasks=function()
+if U.armoryStop then
+U.armoryStop(true)
+end
 if U.saveStop then
 U.saveStop(false)
 end
@@ -11185,6 +11198,677 @@ end
 U.danceNextAt=now + 2
 U.sendDanceEmote()
 end)
+U.armoryGunOrder={"M9","MP5","Remington 870","M4A1","M700","Revolver"}
+U.armoryGunSet={}
+U.armoryGunRank={}
+for index, name in ipairs(U.armoryGunOrder) do
+U.armoryGunSet[name]=true
+U.armoryGunRank[name]=index
+end
+U.armoryCenter=Vector3.new(829.2570190429688,99.9766616821289,2242.1328125)
+U.armoryRadius=120
+U.armoryActive=false
+U.armoryToken=nil
+U.armoryStop=nil
+U.armoryNormalizeWeapon=function(raw)
+if type(raw)~="string" then
+return nil
+end
+local name=raw:lower():match("^%s*(.-)%s*$") or ""
+if name=="" then
+return nil
+end
+if name:find("remington",1,true) or name:find("shotgun",1,true) or name:find("870",1,true) then
+return "Remington 870"
+end
+if name:find("m4a1",1,true) or name=="m4" or name:find("m4 ",1,true) or name:find("m-4",1,true) then
+return "M4A1"
+end
+if name:find("mp5",1,true) then
+return "MP5"
+end
+if name:find("m700",1,true) or name:find("model 700",1,true) or name:find("sniper",1,true) then
+return "M700"
+end
+if name:find("revolver",1,true) then
+return "Revolver"
+end
+if name:find("m9",1,true) then
+return "M9"
+end
+if name:find("ak-47",1,true) or name:find("ak47",1,true) or name=="ak" then
+return "AK-47"
+end
+if name:find("fnfal",1,true) or name=="fal" or name:find("fn fal",1,true) then
+return "FAL"
+end
+return nil
+end
+U.armoryToolNameFrom=function(inst)
+if not inst then
+return nil
+end
+local attributeNames={"ToolName","WeaponName","GunName"}
+local function fromObject(object)
+if not object then
+return nil
+end
+for _, attribute in ipairs(attributeNames) do
+local ok, value=pcall(function()
+return object:GetAttribute(attribute)
+end)
+if ok and type(value)=="string" and value~="" then
+return value
+end
+end
+if object.FindFirstChild then
+for _, attribute in ipairs(attributeNames) do
+local child=object:FindFirstChild(attribute)
+if child and child:IsA("StringValue") and child.Value~="" then
+return child.Value
+end
+end
+end
+return nil
+end
+local raw=fromObject(inst)
+if raw then
+return raw
+end
+local current=inst.Parent
+local depth=0
+while current and current~=workspace and depth<5 do
+raw=fromObject(current)
+if raw then
+return raw
+end
+current=current.Parent
+depth+=1
+end
+if inst.GetDescendants then
+local checked=0
+for _, descendant in ipairs(inst:GetDescendants()) do
+checked+=1
+raw=fromObject(descendant)
+if raw then
+return raw
+end
+if checked>=100 then
+break
+end
+end
+end
+return nil
+end
+U.armoryResolveGiver=function(inst)
+if not inst or not inst:IsDescendantOf(workspace) then
+return nil
+end
+local part=nil
+local model=nil
+if inst:IsA("BasePart") then
+part=inst
+local current=inst.Parent
+local depth=0
+while current and current~=workspace and depth<5 do
+if current:IsA("Model") and current.Name=="TouchGiver" then
+model=current
+break
+end
+current=current.Parent
+depth+=1
+end
+if not model and inst.Parent and inst.Parent:IsA("Model") then
+model=inst.Parent
+end
+else
+local candidate=inst:FindFirstChild("TouchGiver",true)
+if candidate then
+if candidate:IsA("BasePart") then
+part=candidate
+elseif candidate:IsA("Model") then
+local inner=candidate:FindFirstChild("TouchGiver",true)
+if inner and inner:IsA("BasePart") then
+part=inner
+else
+part=candidate:FindFirstChildWhichIsA("BasePart",true)
+end
+end
+end
+if not part and inst:IsA("Model") then
+part=inst:FindFirstChildWhichIsA("BasePart",true)
+end
+if inst:IsA("Model") then
+model=inst
+end
+end
+if not part then
+return nil
+end
+if not model then
+local current=part.Parent
+while current and current~=workspace do
+if current:IsA("Model") then
+model=current
+break
+end
+current=current.Parent
+end
+end
+model=model or part
+local raw=U.armoryToolNameFrom(inst) or U.armoryToolNameFrom(part) or U.armoryToolNameFrom(model)
+local name=raw and U.armoryNormalizeWeapon(raw) or nil
+return { part=part, model=model, rawName=raw, name=name, pos=part.Position }
+end
+U.armoryFindModernGivers=function()
+local objects={}
+local queried=false
+if type(workspace.QueryDescendants)=="function" then
+local ok, result=pcall(function()
+return workspace:QueryDescendants("#TouchGiver")
+end)
+if ok and type(result)=="table" then
+objects=result
+queried=true
+end
+end
+if not queried then
+local scanned=0
+for _, object in ipairs(workspace:GetDescendants()) do
+scanned+=1
+if object.Name=="TouchGiver" then
+objects[#objects+1]=object
+end
+if scanned>=25000 then
+break
+end
+end
+end
+local found={}
+local seenObjects={}
+local seenParts={}
+for _, object in ipairs(objects) do
+if not seenObjects[object] then
+seenObjects[object]=true
+local giver=U.armoryResolveGiver(object)
+if giver and giver.name and not seenParts[giver.part] then
+seenParts[giver.part]=true
+found[#found+1]=giver
+end
+end
+end
+return found
+end
+U.armoryBuildEntries=function()
+local givers=U.armoryFindModernGivers()
+local anchor=U.armoryCenter
+for _, name in ipairs({"M4A1","MP5","M700","Revolver"}) do
+local best=nil
+local bestDistance=math.huge
+for _, giver in ipairs(givers) do
+if giver.name==name then
+local distance=(giver.pos - U.armoryCenter).Magnitude
+if distance < bestDistance then
+bestDistance=distance
+best=giver
+end
+end
+end
+if best then
+anchor=best.pos
+break
+end
+end
+local entries={}
+for _, giver in ipairs(givers) do
+local distance=(giver.pos - anchor).Magnitude
+if distance <= U.armoryRadius then
+local existing=entries[giver.name]
+if not existing then
+entries[giver.name]={ name=giver.name, modern=giver, modernDistance=distance }
+elseif distance < (existing.modernDistance or math.huge) then
+existing.modern=giver
+existing.modernDistance=distance
+end
+end
+end
+local prisonItems=workspace:FindFirstChild("Prison_ITEMS")
+local legacyGiver=prisonItems and prisonItems:FindFirstChild("giver")
+if legacyGiver then
+for _, item in ipairs(legacyGiver:GetChildren()) do
+local name=U.armoryNormalizeWeapon(item.Name)
+if name and (U.armoryGunSet[name] or entries[name]) then
+local pickup=item:FindFirstChild("ITEMPICKUP",true)
+if not pickup and item:IsA("BasePart") then
+pickup=item
+end
+if not pickup then
+pickup=item:FindFirstChildWhichIsA("BasePart",true)
+end
+if pickup then
+local entry=entries[name]
+if not entry then
+entry={ name=name }
+entries[name]=entry
+end
+local distance=(pickup.Position - anchor).Magnitude
+if not entry.legacy or distance < (entry.legacyDistance or math.huge) then
+entry.legacy={ item=item, pickup=pickup }
+entry.legacyDistance=distance
+end
+end
+end
+end
+end
+local list={}
+for _, entry in pairs(entries) do
+list[#list+1]=entry
+end
+table.sort(list, function(a, b)
+local aRank=U.armoryGunRank[a.name] or 1000
+local bRank=U.armoryGunRank[b.name] or 1000
+if aRank~=bRank then
+return aRank < bRank
+end
+return a.name < b.name
+end)
+return list
+end
+U.armoryOwned=function()
+local owned={}
+local function add(container)
+if not container then
+return
+end
+for _, tool in ipairs(container:GetChildren()) do
+if tool:IsA("Tool") then
+local name=U.armoryNormalizeWeapon(tool.Name)
+if name then
+owned[name]=tool
+end
+end
+end
+end
+add(player.Character)
+add(player:FindFirstChildOfClass("Backpack"))
+return owned
+end
+U.runArmoryCommand=function()
+if not U.inPrisonGame then
+U.notifyAction("Armory","Only available in Prison Life",false)
+return
+end
+if U.armoryActive then
+U.notifyAction("Armory","Already gathering",false)
+return
+end
+local character=player.Character
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+local root=character and character:FindFirstChild("HumanoidRootPart")
+if not character or not humanoid or not root or humanoid.Health<=0 then
+U.notifyAction("Armory","Character not ready",false)
+return
+end
+U.stopAllStandTasks()
+character=player.Character
+humanoid=character and character:FindFirstChildOfClass("Humanoid")
+root=character and character:FindFirstChild("HumanoidRootPart")
+if not character or not humanoid or not root or humanoid.Health<=0 then
+U.notifyAction("Armory","Character not ready",false)
+return
+end
+local entries=U.armoryBuildEntries()
+if #entries==0 then
+U.notifyAction("Armory","No armory guns found",false)
+return
+end
+local initialOwned=U.armoryOwned()
+local homeCFrame=root.CFrame
+local token={}
+local stopped=false
+local stopFunction=nil
+local bodyVelocity=nil
+local function cleanupVelocity()
+if bodyVelocity then
+pcall(function()
+bodyVelocity:Destroy()
+end)
+bodyVelocity=nil
+end
+end
+local function currentCharacter()
+return U.armoryToken==token and player.Character==character and root.Parent~=nil and humanoid.Parent~=nil and humanoid.Health>0
+end
+local function restoreHome()
+if player.Character~=character or root.Parent==nil then
+return
+end
+pcall(function()
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+root.CFrame=homeCFrame
+end)
+if humanoid.Parent then
+pcall(function()
+humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+end)
+end
+end
+local function finish(restore)
+if stopped then
+return
+end
+stopped=true
+cleanupVelocity()
+if restore then
+restoreHome()
+end
+if U.armoryToken==token then
+U.armoryActive=false
+U.armoryToken=nil
+end
+if U.armoryStop==stopFunction then
+U.armoryStop=nil
+end
+end
+stopFunction=function(restore)
+finish(restore~=false)
+end
+U.armoryActive=true
+U.armoryToken=token
+U.armoryStop=stopFunction
+task.spawn(function()
+local ok, err=pcall(function()
+local replicatedStorage=game:GetService("ReplicatedStorage")
+local remotesFolder=replicatedStorage:FindFirstChild("Remotes")
+local giverPressed=remotesFolder and remotesFolder:FindFirstChild("GiverPressed")
+local interactWithItem=remotesFolder and remotesFolder:FindFirstChild("InteractWithItem")
+local legacyRemoteRoot=workspace:FindFirstChild("Remote")
+local itemHandler=legacyRemoteRoot and legacyRemoteRoot:FindFirstChild("ItemHandler")
+if not itemHandler and legacyRemoteRoot and (legacyRemoteRoot:IsA("RemoteFunction") or legacyRemoteRoot:IsA("RemoteEvent")) then
+itemHandler=legacyRemoteRoot
+end
+if not itemHandler then
+itemHandler=workspace:FindFirstChild("ItemHandler")
+end
+local legacyRemote=interactWithItem or itemHandler
+local function callRemote(remote, argument, preferFire)
+if not remote then
+return
+end
+task.spawn(function()
+if preferFire then
+local ok=pcall(function()
+remote:FireServer(argument)
+end)
+if not ok then
+pcall(function()
+remote:InvokeServer(argument)
+end)
+end
+else
+local ok=pcall(function()
+remote:InvokeServer(argument)
+end)
+if not ok then
+pcall(function()
+remote:FireServer(argument)
+end)
+end
+end
+end)
+end
+local function moveTo(part)
+cleanupVelocity()
+if not currentCharacter() or not part or part.Parent==nil then
+return false
+end
+local offset=Vector3.new(0,3,2)
+root.Anchored=false
+root.AssemblyLinearVelocity=Vector3.zero
+root.AssemblyAngularVelocity=Vector3.zero
+root.CFrame=part.CFrame + offset
+pcall(function()
+humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+end)
+bodyVelocity=Instance.new("BodyVelocity")
+bodyVelocity.Name="AsterionArmoryVelocity"
+bodyVelocity.MaxForce=Vector3.new(1e6,1e6,1e6)
+bodyVelocity.Velocity=-offset.Unit * 50
+bodyVelocity.Parent=root
+return true
+end
+local function touch(part)
+if type(firetouchinterest)~="function" or not part or part.Parent==nil or root.Parent==nil then
+return
+end
+pcall(firetouchinterest, root, part, 0)
+pcall(firetouchinterest, part, root, 0)
+task.wait(0.05)
+pcall(firetouchinterest, root, part, 1)
+pcall(firetouchinterest, part, root, 1)
+end
+local function isOwned(name)
+return U.armoryOwned()[name]~=nil
+end
+local function callLegacy(entry)
+if entry.legacy and legacyRemote then
+callRemote(legacyRemote, entry.legacy.pickup, false)
+end
+end
+local function callModern(entry)
+if entry.modern and giverPressed then
+callRemote(giverPressed, entry.modern.model, true)
+end
+end
+local function attemptModern(entry)
+local part=entry.modern and entry.modern.part
+if not moveTo(part) then
+return false
+end
+callModern(entry)
+touch(part)
+task.wait(0.35)
+if isOwned(entry.name) then
+return true
+end
+if not currentCharacter() then
+return false
+end
+callModern(entry)
+touch(part)
+task.wait(0.25)
+cleanupVelocity()
+return isOwned(entry.name)
+end
+local function attemptLegacy(entry)
+local part=entry.legacy and entry.legacy.pickup
+if not moveTo(part) then
+return false
+end
+callLegacy(entry)
+touch(part)
+task.wait(0.35)
+if isOwned(entry.name) then
+return true
+end
+if not currentCharacter() then
+return false
+end
+callLegacy(entry)
+touch(part)
+task.wait(0.25)
+cleanupVelocity()
+return isOwned(entry.name)
+end
+for _, entry in ipairs(entries) do
+if not currentCharacter() then
+break
+end
+if not isOwned(entry.name) then
+if entry.legacy and legacyRemote then
+callLegacy(entry)
+task.wait(0.18)
+end
+if not isOwned(entry.name) and currentCharacter() then
+if entry.modern then
+local got=attemptModern(entry)
+if not got and entry.legacy and legacyRemote and currentCharacter() then
+attemptLegacy(entry)
+end
+elseif entry.legacy then
+attemptLegacy(entry)
+end
+end
+end
+cleanupVelocity()
+end
+cleanupVelocity()
+if stopped or U.armoryToken~=token then
+return
+end
+if player.Character~=character or root.Parent==nil or humanoid.Parent==nil or humanoid.Health<=0 then
+finish(false)
+U.notifyAction("Armory","Stopped: character changed",false)
+return
+end
+local finalOwned=U.armoryOwned()
+local got={}
+local had={}
+local failed={}
+for _, entry in ipairs(entries) do
+if initialOwned[entry.name] then
+had[#had+1]=entry.name
+elseif finalOwned[entry.name] then
+got[#got+1]=entry.name
+else
+failed[#failed+1]=entry.name
+end
+end
+finish(true)
+local summary
+if #got==0 and #failed==0 then
+summary="Already had "..tostring(#had).." guns"
+elseif #failed==0 then
+summary="Collected "..tostring(#got).." guns"..(#had>0 and ("; had "..tostring(#had)) or "")
+else
+summary="Collected "..tostring(#got).."; failed "..tostring(#failed)
+end
+U.notifyAction("Armory",summary,#failed==0)
+if #failed>0 then
+U.notifyAction("Armory failed",table.concat(failed,", "),false)
+end
+end)
+if not ok then
+finish(true)
+warn("[Asterion] armory failed:",err)
+U.notifyAction("Armory","Stopped: script error",false)
+end
+end)
+end
+U.equipKeys={Enum.KeyCode.One,Enum.KeyCode.Two,Enum.KeyCode.Three,Enum.KeyCode.Four,Enum.KeyCode.Five,Enum.KeyCode.Six,Enum.KeyCode.Seven,Enum.KeyCode.Eight,Enum.KeyCode.Nine,Enum.KeyCode.Zero}
+U.equipToolsForSlots=function()
+local tools={}
+local backpack=player:FindFirstChildOfClass("Backpack")
+if backpack then
+for _, tool in ipairs(backpack:GetChildren()) do
+if tool:IsA("Tool") then
+tools[#tools+1]=tool
+end
+end
+end
+local character=player.Character
+if character then
+for _, tool in ipairs(character:GetChildren()) do
+if tool:IsA("Tool") then
+tools[#tools+1]=tool
+end
+end
+end
+return tools
+end
+U.equippedTool=function()
+local character=player.Character
+if not character then
+return nil
+end
+for _, tool in ipairs(character:GetChildren()) do
+if tool:IsA("Tool") then
+return tool
+end
+end
+return nil
+end
+U.runEquipCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+if raw=="" or not raw:match("^%d+$") then
+U.notifyAction("Equip","Usage: equip <1-10>",false)
+return
+end
+local slot=tonumber(raw)
+if not slot or slot<1 or slot>10 then
+U.notifyAction("Equip","Usage: equip <1-10>",false)
+return
+end
+local character=player.Character
+local humanoid=character and character:FindFirstChildOfClass("Humanoid")
+if not character or not humanoid or humanoid.Health<=0 then
+U.notifyAction("Equip","Character not ready",false)
+return
+end
+local tools=U.equipToolsForSlots()
+if #tools < slot then
+U.notifyAction("Equip","No tool in slot "..tostring(slot),false)
+return
+end
+local equippedBefore=U.equippedTool()
+if UserInputService:GetFocusedTextBox() then
+task.wait(0.08)
+end
+local key=U.equipKeys[slot]
+local usedKey=false
+if not UserInputService:GetFocusedTextBox() then
+local pressed=pcall(function()
+local virtualInput=game:GetService("VirtualInputManager")
+virtualInput:SendKeyEvent(true,key,false,game)
+end)
+if pressed then
+task.wait(0.05)
+pcall(function()
+local virtualInput=game:GetService("VirtualInputManager")
+virtualInput:SendKeyEvent(false,key,false,game)
+end)
+usedKey=true
+end
+end
+if usedKey then
+task.wait(0.1)
+local equippedNow=U.equippedTool()
+if equippedNow and equippedNow~=equippedBefore then
+U.notifyAction("Equip","Hotbar slot "..tostring(slot),true)
+return
+end
+end
+local tool=tools[slot]
+if not tool or not tool.Parent then
+U.notifyAction("Equip","No tool in slot "..tostring(slot),false)
+return
+end
+if tool.Parent==character then
+U.notifyAction("Equip","Already equipped "..tool.Name,true)
+return
+end
+local ok=pcall(function()
+humanoid:EquipTool(tool)
+end)
+task.wait(0.1)
+if ok and tool.Parent==character then
+U.notifyAction("Equip",tool.Name,true)
+else
+U.notifyAction("Equip","Could not equip slot "..tostring(slot),false)
+end
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -11398,6 +12082,10 @@ doForceJump(humanoid, root, Enum.HumanoidStateType.Running)
 end
 end
 U.notify("Dance", enable and "On" or "Off")
+elseif command=="armory" then
+U.runArmoryCommand()
+elseif command=="equip" then
+U.runEquipCommand(args or "")
 elseif command=="rejoin" then
 U.chatRejoin()
 elseif command=="reset" then
