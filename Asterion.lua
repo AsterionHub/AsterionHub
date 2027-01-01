@@ -747,12 +747,12 @@ U.standCommandDefs={
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
-{ "vanish", "Stay 20 studs below the stand user" },
-{ "fvanish", "Stay 2000 studs above the stand user" },
+{ "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float [speed]", "Float under stand user; unfloat stops it" },
+{ "float/unfloat", "Float under user / stop floating" },
+{ "save/unsave", "Lift the user high in the sky / bring them back" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
-{ "protect [studs]", "Fling players near the stand user; no arg toggles" },
+{ "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
@@ -10487,7 +10487,7 @@ U.chatHelpFrame=Instance.new("Frame")
 U.chatHelpFrame.Name="ChatHelpFrame"
 U.chatHelpFrame.AnchorPoint=Vector2.new(0.5, 0.5)
 U.chatHelpFrame.Position=UDim2.fromScale(0.5, 0.5)
-U.chatHelpFrame.Size=UDim2.fromOffset(360, 412)
+U.chatHelpFrame.Size=UDim2.fromOffset(360, 480)
 U.chatHelpFrame.BackgroundColor3=U.PANEL
 U.chatHelpFrame.BackgroundTransparency=0.04
 U.chatHelpFrame.BorderSizePixel=0
@@ -10539,9 +10539,12 @@ p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
 p .. "float [speed]  —  float under the stand user; number sets rise speed",
 p .. "unfloat  —  stop floating",
+p .. "save [player]  —  lift the user high in the sky until unsave",
+p .. "unsave  —  stop saving and bring them back",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
 p .. "protect [studs]  —  fling players near the stand user; no arg toggles",
+p .. "unprotect  —  turn protect off",
 p .. "spin [speed]  —  spin the stand while idle; spin <number> sets turns/sec",
 p .. "dance  —  run /e dance every 2 seconds",
 p .. "rejoin  —  rejoin the server",
@@ -11014,6 +11017,9 @@ end
 return nil
 end
 U.stopAllStandTasks=function()
+if U.saveStop then
+U.saveStop(false)
+end
 if U.skyStop then
 U.skyStop(false)
 end
@@ -11209,6 +11215,17 @@ if U.standConnection then
 U.notify("FSummon", "On")
 else
 U.notify("FSummon", "Could not summon")
+end
+elseif command=="unprotect" then
+U.runProtectCommand("off")
+elseif command=="save" then
+U.runSaveCommand(args or "")
+elseif command=="unsave" then
+if U.saveActive then
+U.finishSave(true)
+U.notify("Save", "Off")
+else
+U.notify("Save", "Not saved")
 end
 elseif command=="vanish" then
 local target=U.findStandPlayer()
@@ -11840,4 +11857,197 @@ U.runSkyCommand=function(args)
 	U.skyStop=U.finishSky
 	U.skyActive=true
 	U.notify("Sky "..target.DisplayName,true)
+end
+
+U.saveActive=false
+U.saveConnection=nil
+U.saveStop=nil
+U.saveTarget=nil
+U.saveTargetChar=nil
+U.saveTargetRoot=nil
+U.saveHumanoid=nil
+U.saveHome=nil
+U.saveWasAnchored=false
+U.saveSavedAutoRotate=nil
+U.saveBaseX=0
+U.saveBaseZ=0
+U.saveY=0
+U.saveGoalY=0
+U.saveRotation=CFrame.new().Rotation
+U.saveLastTime=0
+U.saveHeight=2000
+U.saveRiseSpeed=1000
+U.finishSave=function(restorePosition)
+	if not U.saveActive and not U.saveConnection and not U.saveTargetRoot then
+		return
+	end
+	local connection=U.saveConnection
+	local target=U.saveTarget
+	local targetChar=U.saveTargetChar
+	local targetRoot=U.saveTargetRoot
+	local humanoid=U.saveHumanoid
+	local home=U.saveHome
+	local wasAnchored=U.saveWasAnchored
+	local savedAutoRotate=U.saveSavedAutoRotate
+	U.saveActive=false
+	U.saveConnection=nil
+	U.saveStop=nil
+	U.saveTarget=nil
+	U.saveTargetChar=nil
+	U.saveTargetRoot=nil
+	U.saveHumanoid=nil
+	U.saveHome=nil
+	U.saveWasAnchored=false
+	U.saveSavedAutoRotate=nil
+	U.saveBaseX=0
+	U.saveBaseZ=0
+	U.saveY=0
+	U.saveGoalY=0
+	U.saveRotation=CFrame.new().Rotation
+	U.saveLastTime=0
+	if connection then
+		pcall(function()
+			connection:Disconnect()
+		end)
+	end
+	if target and target.Parent~=nil and targetRoot and targetRoot.Parent then
+		local currentChar=target.Character
+		if currentChar==targetChar then
+			pcall(function()
+				if restorePosition and home then
+					targetRoot.CFrame=home
+				end
+				targetRoot.Anchored=wasAnchored
+				targetRoot.AssemblyLinearVelocity=Vector3.zero
+				targetRoot.AssemblyAngularVelocity=Vector3.zero
+			end)
+		end
+	end
+	if humanoid and humanoid.Parent and savedAutoRotate~=nil then
+		pcall(function()
+			humanoid.AutoRotate=savedAutoRotate
+		end)
+	end
+end
+U.stepSave=function()
+	if not U.saveActive then
+		return
+	end
+	local target=U.saveTarget
+	if not target or target.Parent==nil then
+		U.finishSave(true)
+		U.notify("Save","Ended")
+		return
+	end
+	local char=target.Character
+	local root=char and char:FindFirstChild("HumanoidRootPart")
+	local humanoid=char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not root or not humanoid or humanoid.Health<=0 then
+		U.finishSave(true)
+		U.notify("Save","Ended")
+		return
+	end
+	if char~=U.saveTargetChar or root~=U.saveTargetRoot then
+		local oldHumanoid=U.saveHumanoid
+		if oldHumanoid and oldHumanoid.Parent and U.saveSavedAutoRotate~=nil then
+			pcall(function()
+				oldHumanoid.AutoRotate=U.saveSavedAutoRotate
+			end)
+		end
+		U.saveTargetChar=char
+		U.saveTargetRoot=root
+		U.saveHumanoid=humanoid
+		U.saveHome=root.CFrame
+		U.saveWasAnchored=root.Anchored
+		U.saveSavedAutoRotate=humanoid.AutoRotate
+		pcall(function()
+			humanoid.AutoRotate=false
+		end)
+		root.Anchored=false
+		root.AssemblyLinearVelocity=Vector3.zero
+		root.AssemblyAngularVelocity=Vector3.zero
+		U.saveBaseX=root.Position.X
+		U.saveBaseZ=root.Position.Z
+		U.saveY=root.Position.Y
+		U.saveGoalY=root.Position.Y+U.saveHeight
+		U.saveRotation=root.CFrame.Rotation
+		U.saveLastTime=os.clock()
+		return
+	end
+	local now=os.clock()
+	local last=U.saveLastTime or now
+	U.saveLastTime=now
+	local dt=math.clamp(now-last,0,0.1)
+	local y=U.saveY+dt*U.saveRiseSpeed
+	if y>U.saveGoalY then
+		y=U.saveGoalY
+	end
+	U.saveY=y
+	root.Anchored=false
+	root.CFrame=CFrame.new(U.saveBaseX,y,U.saveBaseZ)*U.saveRotation
+	root.AssemblyLinearVelocity=Vector3.zero
+	root.AssemblyAngularVelocity=Vector3.zero
+end
+U.runSaveCommand=function(args)
+	if U.saveActive then
+		U.notify("Save","Already saved")
+		return
+	end
+	local raw=(args or ""):match("^%s*(.-)%s*$")
+	local target=nil
+	if raw=="" then
+		target=U.findStandPlayer()
+		if not target then
+			target=player
+		end
+	elseif raw:lower()=="me" or raw:lower()=="self" then
+		target=player
+	else
+		target=U.matchPlayerQuery(raw)
+		if not target then
+			U.notify("Save","No player matching "..raw)
+			return
+		end
+	end
+	if not target or target.Parent==nil then
+		U.notify("Save","Player not available")
+		return
+	end
+	local char=target.Character
+	local root=char and char:FindFirstChild("HumanoidRootPart")
+	local humanoid=char and char:FindFirstChildOfClass("Humanoid")
+	if not char or not root or not humanoid or humanoid.Health<=0 then
+		U.notify("Save","Character not ready")
+		return
+	end
+	if U.skyStop then
+		U.skyStop(false)
+	end
+	if target==player and U.stopAllStandTasks then
+		U.stopAllStandTasks()
+	end
+	U.saveTarget=target
+	U.saveTargetChar=char
+	U.saveTargetRoot=root
+	U.saveHumanoid=humanoid
+	U.saveHome=root.CFrame
+	U.saveWasAnchored=root.Anchored
+	U.saveSavedAutoRotate=humanoid.AutoRotate
+	pcall(function()
+		humanoid.AutoRotate=false
+	end)
+	root.Anchored=false
+	root.AssemblyLinearVelocity=Vector3.zero
+	root.AssemblyAngularVelocity=Vector3.zero
+	U.saveBaseX=root.Position.X
+	U.saveBaseZ=root.Position.Z
+	U.saveY=root.Position.Y
+	U.saveGoalY=root.Position.Y+U.saveHeight
+	U.saveRotation=root.CFrame.Rotation
+	U.saveLastTime=os.clock()
+	U.saveConnection=RunService.Heartbeat:Connect(U.stepSave)
+	U.saveStop=U.finishSave
+	U.saveActive=true
+	U.stepSave()
+	U.notify("Save "..target.DisplayName,true)
 end
