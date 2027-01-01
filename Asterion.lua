@@ -752,7 +752,7 @@ U.standBaseCommandDefs={
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
-{ "float [speed] [player]", "Float under user or lift yourself / a named player" },
+{ "float [speed] [player]", "Float under the stand user or a named player; lifts you if no target" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
@@ -10742,7 +10742,7 @@ p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
-p .. "float [speed] [player]  —  float under the stand user, or lift yourself / a named player",
+p .. "float [speed] [player]  —  float under the stand user or a named player; lifts you if no target",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -15729,7 +15729,7 @@ if not target then
 U.notify("Float", "No player matching "..rest)
 return
 end
-liftMode=true
+liftMode=(target==player)
 end
 else
 if rawLower=="me" or rawLower=="self" then
@@ -15741,7 +15741,7 @@ if not target then
 U.notify("Float", "No player matching "..raw)
 return
 end
-liftMode=true
+liftMode=(target==player)
 end
 end
 if liftMode then
@@ -15760,7 +15760,7 @@ U.floatSpeed=speed
 end
 startFloat(target)
 if U.floatConnection then
-U.notify(string.format("Float on %g studs/sec", U.floatSpeed), true)
+U.notify("Float under "..target.DisplayName..string.format(" %g studs/sec", U.floatSpeed), true)
 end
 elseif command=="unfloat" then
 if U.floatConnection then
