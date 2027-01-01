@@ -752,6 +752,7 @@ U.standCommandDefs={
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed]", "Float under stand user; unfloat stops it" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
+{ "protect [studs]", "Fling players near the stand user; no arg toggles" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
 { "dance", "Run /e dance every 2 seconds" },
 { "rejoin", "Rejoin the server" },
@@ -762,7 +763,7 @@ U.standCommandDefs={
 }
 U.standCommandLabels={}
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=42 + (index - 1) * 24
+local rowY=40 + (index - 1) * 23
 local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 13), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 12, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
