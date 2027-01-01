@@ -6038,6 +6038,8 @@ local function startFloatUsingStand(target)
 if not target or target==player or target.Parent==nil then
 return false
 end
+local TARGET_FLOAT_SEPARATION=8
+local TARGET_FLOAT_LIFT=TARGET_FLOAT_SEPARATION-FLOAT_START_OFFSET
 local character=target.Character
 local humanoid=character and character:FindFirstChildOfClass("Humanoid")
 local root=character and (character:FindFirstChild("HumanoidRootPart") or (humanoid and humanoid.RootPart) or character.PrimaryPart)
@@ -6081,7 +6083,7 @@ end)
 U.floatAnchorRoot=myRoot
 U.floatAnchorHome=myRoot.CFrame
 U.floatAnchorWasAnchored=myRoot.Anchored
-U.floatY=root.Position.Y
+U.floatY=root.Position.Y+TARGET_FLOAT_LIFT
 U.floatLastTime=os.clock()
 root.Anchored=false
 root.AssemblyLinearVelocity=Vector3.zero
@@ -6107,7 +6109,7 @@ end)
 newRoot.Anchored=false
 newRoot.AssemblyLinearVelocity=Vector3.zero
 newRoot.AssemblyAngularVelocity=Vector3.zero
-U.floatY=newRoot.Position.Y
+U.floatY=newRoot.Position.Y+TARGET_FLOAT_LIFT
 U.floatLastTime=now
 end
 local function stepUsingStand()
@@ -6168,7 +6170,7 @@ flatLook=flatLook.Unit
 end
 local floorRotation=CFrame.lookAt(Vector3.zero, flatLook) * CFrame.Angles(math.rad(90), 0, 0)
 currentAnchor.Anchored=false
-currentAnchor.CFrame=CFrame.new(targetPosition.X, U.floatY - FLOAT_START_OFFSET, targetPosition.Z) * floorRotation
+currentAnchor.CFrame=CFrame.new(targetPosition.X, U.floatY - TARGET_FLOAT_SEPARATION, targetPosition.Z) * floorRotation
 currentAnchor.AssemblyLinearVelocity=Vector3.zero
 currentAnchor.AssemblyAngularVelocity=Vector3.zero
 end
