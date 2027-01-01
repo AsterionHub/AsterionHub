@@ -737,17 +737,18 @@ U.standHint.TextWrapped=true
 U.standHint.TextYAlignment=Enum.TextYAlignment.Top
 U.standDivider=Instance.new("Frame")
 U.standDivider.Name="Divider"
-U.standDivider.Position=UDim2.fromOffset(196, 18)
-U.standDivider.Size=UDim2.fromOffset(1, 398)
+U.standDivider.Position=UDim2.fromOffset(196, 10)
+U.standDivider.Size=UDim2.fromOffset(1, 416)
 U.standDivider.BackgroundColor3=Color3.fromRGB(255, 255, 255)
 U.standDivider.BackgroundTransparency=0.9
 U.standDivider.BorderSizePixel=0
 U.standDivider.Parent=U.standBox
-label(U.standBox, "Commands", UDim2.fromOffset(180, 20), UDim2.fromOffset(214, 18), U.FONT_MEDIUM, 13, U.LABEL_TEXT)
+label(U.standBox, "Commands", UDim2.fromOffset(180, 20), UDim2.fromOffset(214, 10), U.FONT_MEDIUM, 13, U.LABEL_TEXT)
 U.standCommandDefs={
 { "goto <player>", "Teleport to a nearby player" },
 { "wgoto <player> [speed]", "Walk to a player at any walk speed" },
 { "fling <player>", "Fling a player" },
+{ "kill <player>", "Use inventory guns, or punch underground" },
 { "summon/fsummon", "Follow behind user / same but on the floor" },
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
@@ -769,7 +770,7 @@ table.insert(U.standCommandDefs, { "prefix set <new>", "Change the command prefi
 table.insert(U.standCommandDefs, { "help", "Show command help" })
 U.standCommandLabels={}
 for index, entry in ipairs(U.standCommandDefs) do
-local rowY=40 + (index - 1) * 20
+local rowY=34 + (index - 1) * 20
 local commandLabel=label(U.standBox, "", UDim2.fromOffset(300, 12), UDim2.fromOffset(214, rowY), U.FONT_MEDIUM, 11, U.TITLE_TEXT)
 commandLabel.TextTruncate=Enum.TextTruncate.AtEnd
 U.standCommandLabels[index]=commandLabel
@@ -10494,7 +10495,7 @@ U.chatHelpFrame=Instance.new("Frame")
 U.chatHelpFrame.Name="ChatHelpFrame"
 U.chatHelpFrame.AnchorPoint=Vector2.new(0.5, 0.5)
 U.chatHelpFrame.Position=UDim2.fromScale(0.5, 0.5)
-U.chatHelpFrame.Size=UDim2.fromOffset(360, 520)
+U.chatHelpFrame.Size=UDim2.fromOffset(360, 560)
 U.chatHelpFrame.BackgroundColor3=U.PANEL
 U.chatHelpFrame.BackgroundTransparency=0.04
 U.chatHelpFrame.BorderSizePixel=0
@@ -10539,6 +10540,7 @@ U.chatHelpBody.Text=table.concat({
 p .. "goto <player>  —  teleport to a player (name or display name)",
 p .. "wgoto <player> [speed]  —  walk to a player; wgoto <number> sets speed",
 p .. "fling <player>  —  fling a player (name or display name)",
+	p .. "kill <player>  —  use inventory guns, or punch from underground",
 p .. "summon  —  follow behind the stand user",
 p .. "fsummon  —  summon on the floor behind the stand user",
 p .. "vanish  —  stay 20 studs below the stand user",
@@ -11028,6 +11030,9 @@ end
 return nil
 end
 U.stopAllStandTasks=function()
+if U.killStop then
+U.killStop(false)
+end
 if U.armoryStop then
 U.armoryStop(true)
 end
@@ -11889,6 +11894,672 @@ else
 U.notifyAction("Equip","Could not equip slot "..tostring(slot),false)
 end
 end
+U.killHoverHeight=8
+U.killUndergroundDepth=4
+U.killPunchInterval=0.45
+U.killAimWindow=0.35
+U.killRayMin=40
+U.killNearRadius=150
+U.killReloadWait=3.5
+U.killMaxReloads=2
+U.killMaxShots=80
+U.killDuration=40
+U.killGunPhaseReserve=12
+U.killAim={active=false,part=nil,pos=Vector3.zero,camPos=Vector3.zero,rootPos=Vector3.zero,shotUntil=0,shotgun=false,mouse=nil,cam=nil}
+U.killAimIndexHooked=false
+U.killAimNamecallHooked=false
+U.killActive=false
+U.killToken=nil
+U.killStop=nil
+U.killMode=nil
+U.killNear=function(origin)
+local st=U.killAim
+return (origin-st.camPos).Magnitude<U.killNearRadius or (origin-st.rootPos).Magnitude<U.killNearRadius
+end
+U.killWrapHook=function(fn)
+if type(newcclosure)~="function" then
+return fn
+end
+local ok,wrapped=pcall(newcclosure,fn)
+if ok and type(wrapped)=="function" then
+return wrapped
+end
+return fn
+end
+U.killEnsureAimHooks=function()
+if U.killAimIndexHooked and U.killAimNamecallHooked then
+return true
+end
+if type(hookmetamethod)~="function" or type(getnamecallmethod)~="function" then
+return U.killAimIndexHooked and U.killAimNamecallHooked
+end
+if not U.killAimIndexHooked then
+local oldIndex
+local ok=pcall(function()
+oldIndex=hookmetamethod(game,"__index",U.killWrapHook(function(self,key)
+local st=U.killAim
+if st.active and os.clock()<st.shotUntil and st.part and st.part.Parent and self==st.mouse then
+if key=="Hit" then
+return CFrame.new(st.pos)
+elseif key=="Target" then
+return st.part
+elseif key=="UnitRay" then
+local delta=st.pos-st.camPos
+if delta.Magnitude>0.001 then
+return Ray.new(st.camPos,delta.Unit)
+end
+end
+end
+if type(oldIndex)=="function" then
+return oldIndex(self,key)
+end
+return nil
+end))
+end)
+if ok and type(oldIndex)=="function" then
+U.killAimIndexHooked=true
+end
+end
+if not U.killAimNamecallHooked then
+local oldNamecall
+local ok=pcall(function()
+oldNamecall=hookmetamethod(game,"__namecall",U.killWrapHook(function(self,...)
+local st=U.killAim
+if st.active and os.clock()<st.shotUntil and st.part and st.part.Parent then
+local method=getnamecallmethod()
+if method then
+if self==workspace and not st.shotgun then
+if method=="Raycast" then
+local origin,direction,params=...
+if typeof(origin)=="Vector3" and typeof(direction)=="Vector3" and direction.Magnitude>=U.killRayMin and U.killNear(origin) then
+local delta=st.pos-origin
+if delta.Magnitude>0.001 then
+return oldNamecall(self,origin,delta.Unit*direction.Magnitude,params)
+end
+end
+elseif method=="FindPartOnRay" or method=="FindPartOnRayWithIgnoreList" or method=="FindPartOnRayWithWhitelist" then
+local ray=...
+if typeof(ray)=="Ray" and ray.Direction.Magnitude>=U.killRayMin and U.killNear(ray.Origin) then
+local delta=st.pos-ray.Origin
+if delta.Magnitude>0.001 then
+return oldNamecall(self,Ray.new(ray.Origin,delta.Unit*ray.Direction.Magnitude),select(2,...))
+end
+end
+end
+elseif self==st.cam and (method=="ViewportPointToRay" or method=="ScreenPointToRay") then
+local delta=st.pos-st.camPos
+if delta.Magnitude>0.001 then
+return Ray.new(st.camPos,delta.Unit)
+end
+end
+end
+end
+if type(oldNamecall)=="function" then
+return oldNamecall(self,...)
+end
+end))
+end)
+if ok and type(oldNamecall)=="function" then
+U.killAimNamecallHooked=true
+end
+end
+return U.killAimIndexHooked and U.killAimNamecallHooked
+end
+U.killGunHints={"gun","pistol","rifle","shotgun","smg","m9","m4a1","ak-47","mp5","fal","remington","revolver","m700"}
+U.killIsGun=function(tool)
+if not tool or not tool:IsA("Tool") then
+return false
+end
+if tool.Name=="Taser" or tool:GetAttribute("Behavior")=="Taser" then
+return false
+end
+if tool:GetAttribute("ToolType")=="Gun" then
+return true
+end
+local lower=tool.Name:lower()
+for _,hint in ipairs(U.killGunHints) do
+if lower:find(hint,1,true) then
+return true
+end
+end
+return false
+end
+U.killIsShotgun=function(tool)
+if not tool then
+return false
+end
+local lower=tool.Name:lower()
+if lower:find("remington",1,true) or lower:find("870",1,true) or lower:find("shotgun",1,true) then
+return true
+end
+for key in pairs(tool:GetAttributes()) do
+if tostring(key):lower():find("pellet",1,true) then
+return true
+end
+end
+return false
+end
+U.killGunTools=function()
+local tools={}
+local seen={}
+local function add(container)
+if not container then
+return
+end
+for _,tool in ipairs(container:GetChildren()) do
+if tool:IsA("Tool") and not seen[tool] and U.killIsGun(tool) then
+seen[tool]=true
+tools[#tools+1]=tool
+end
+end
+end
+add(player.Character)
+add(player:FindFirstChildOfClass("Backpack"))
+return tools
+end
+U.killGunAmmoState=function(tool)
+local srv=tonumber(tool:GetAttribute("CurrentAmmo"))
+local loc=tonumber(tool:GetAttribute("Local_CurrentAmmo"))
+local known=srv~=nil or loc~=nil
+local empty=false
+if known then
+if srv~=nil and loc~=nil then
+empty=srv<=0 and loc<=0
+elseif srv~=nil then
+empty=srv<=0
+else
+empty=loc<=0
+end
+end
+local reloading=tool:GetAttribute("IsReloading")==true
+local ammo=srv
+if ammo==nil then
+ammo=loc
+end
+return empty,reloading,known,ammo
+end
+U.killTargetPart=function(character)
+if not character then
+return nil
+end
+for _,name in ipairs({"Head","UpperTorso","Torso","HumanoidRootPart"}) do
+local part=character:FindFirstChild(name)
+if part and part:IsA("BasePart") then
+return part
+end
+end
+return nil
+end
+U.runKillCommand=function(rawArgs)
+local raw=(rawArgs or ""):match("^%s*(.-)%s*$") or ""
+local rawLower=raw:lower()
+if U.killActive then
+if raw=="" or rawLower=="off" or rawLower=="stop" then
+if U.killStop then
+U.killStop(true)
+end
+U.notify("Kill","Off")
+return
+end
+if U.killStop then
+U.killStop(true)
+end
+end
+if raw=="" or rawLower=="off" or rawLower=="stop" then
+U.notify("Kill","Usage: kill <player>")
+return
+end
+local target=U.matchPlayerQuery(raw)
+if not target then
+U.notify("Kill","No player matching "..raw)
+return
+end
+local targetChar=target.Character
+local targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+local targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+U.notify("Kill","Target not ready")
+return
+end
+local myChar=player.Character
+local myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+local myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+U.notify("Kill","Character not ready")
+return
+end
+local resumeStand,resumeMode=false,U.standBaseMode or "summon"
+if U.currentStandBaseState then
+resumeStand,resumeMode=U.currentStandBaseState()
+end
+local function restorePreviousStand()
+if not resumeStand or U.standModeWanted==true then
+return
+end
+if U.standConnection or U.vanishConnection or U.fvanishConnection or U.floatConnection or U.annoyConnection then
+return
+end
+if U.restoreStandBase then
+U.restoreStandBase(true,resumeMode)
+end
+end
+U.stopAllStandTasks()
+myChar=player.Character
+myHum=myChar and myChar:FindFirstChildOfClass("Humanoid")
+myRoot=myChar and myChar:FindFirstChild("HumanoidRootPart")
+if not myChar or not myHum or not myRoot or myHum.Health<=0 then
+restorePreviousStand()
+U.notify("Kill","Character not ready")
+return
+end
+targetChar=target.Character
+targetRoot=targetChar and targetChar:FindFirstChild("HumanoidRootPart")
+targetHum=targetChar and targetChar:FindFirstChildOfClass("Humanoid")
+if target.Parent==nil or not targetChar or not targetRoot or not targetHum or targetHum.Health<=0 then
+restorePreviousStand()
+U.notify("Kill","Target not ready")
+return
+end
+local focused=UserInputService:GetFocusedTextBox()
+if focused then
+pcall(function()
+focused:ReleaseFocus()
+end)
+end
+local guns=U.killGunTools()
+local token={}
+local stopped=false
+local mode=#guns>0 and "gun" or "punch"
+local homeCFrame=myRoot.CFrame
+local savedAnchored=myRoot.Anchored
+local savedAutoRotate=myHum.AutoRotate
+local originalTool=nil
+for _,child in ipairs(myChar:GetChildren()) do
+if child:IsA("Tool") then
+originalTool=child
+break
+end
+end
+local camera=workspace.CurrentCamera
+local savedCameraType=nil
+local savedMouseBehavior=nil
+local hooksReady=false
+if #guns>0 then
+hooksReady=U.killEnsureAimHooks()
+end
+if #guns>0 and not hooksReady and camera then
+savedCameraType=camera.CameraType
+savedMouseBehavior=UserInputService.MouseBehavior
+pcall(function()
+camera.CameraType=Enum.CameraType.Scriptable
+end)
+pcall(function()
+UserInputService.MouseBehavior=Enum.MouseBehavior.LockCenter
+end)
+end
+U.killAim.mouse=player:GetMouse()
+U.killAim.cam=camera
+U.killAim.part=nil
+U.killAim.pos=Vector3.zero
+U.killAim.camPos=Vector3.zero
+U.killAim.rootPos=myRoot.Position
+U.killAim.shotUntil=0
+U.killAim.active=false
+U.killAim.shotgun=false
+U.killActive=true
+U.killToken=token
+U.killMode=mode
+pcall(function()
+myRoot.Anchored=true
+myHum.AutoRotate=false
+end)
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+local activeGun=nil
+local connection=nil
+local finish
+local stopFunction
+local function currentTarget()
+if stopped or U.killToken~=token then
+return nil
+end
+if player.Character~=myChar or myRoot.Parent==nil or myHum.Parent==nil or myHum.Health<=0 then
+return nil
+end
+if target.Parent==nil or target.Character~=targetChar then
+return nil
+end
+local hum=targetChar:FindFirstChildOfClass("Humanoid")
+local root=targetChar:FindFirstChild("HumanoidRootPart")
+if not hum or not root or hum.Health<=0 then
+return nil
+end
+local dead=false
+pcall(function()
+dead=hum:GetState()==Enum.HumanoidStateType.Dead
+end)
+if dead then
+return nil
+end
+local part=U.killTargetPart(targetChar)
+if not part then
+return nil
+end
+return root,part,hum
+end
+local function placeStand(targetRootPart)
+local cframe
+if mode=="gun" then
+cframe=CFrame.lookAt(targetRootPart.Position+Vector3.new(0,U.killHoverHeight,0),targetRootPart.Position)
+else
+cframe=CFrame.new(targetRootPart.Position-Vector3.new(0,U.killUndergroundDepth,0))*CFrame.Angles(math.rad(90),0,0)
+end
+myRoot.CFrame=cframe
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+end
+local function updateAim(part)
+local cam=workspace.CurrentCamera
+U.killAim.cam=cam
+U.killAim.camPos=cam and cam.CFrame.Position or myRoot.Position
+U.killAim.rootPos=myRoot.Position
+U.killAim.part=part
+U.killAim.pos=part.Position
+U.killAim.shotgun=U.killIsShotgun(activeGun)
+U.killAim.active=mode=="gun" and not stopped and U.killToken==token
+end
+local function aimAt(part)
+updateAim(part)
+U.killAim.shotUntil=os.clock()+U.killAimWindow
+end
+local function pressKey(keyCode,hold)
+local ok,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if not ok or not vim then
+return false
+end
+local pressed=pcall(function()
+vim:SendKeyEvent(true,keyCode,false,game)
+end)
+task.wait(hold or 0.05)
+pcall(function()
+vim:SendKeyEvent(false,keyCode,false,game)
+end)
+return pressed
+end
+local function clickAt(part)
+local cam=workspace.CurrentCamera
+local x=nil
+local y=nil
+if cam and part then
+local viewportPoint,onScreen=cam:WorldToViewportPoint(part.Position)
+if onScreen and viewportPoint.Z>0 then
+x=viewportPoint.X
+y=viewportPoint.Y
+end
+end
+if not x or not y then
+local viewport=cam and cam.ViewportSize or Vector2.new(1920,1080)
+x=viewport.X*0.5
+y=viewport.Y*0.5
+end
+local ok,vim=pcall(function()
+return game:GetService("VirtualInputManager")
+end)
+if not ok or not vim then
+return false
+end
+pcall(function()
+vim:SendMouseButtonEvent(x,y,0,true,game,0)
+end)
+task.delay(0.04,function()
+pcall(function()
+vim:SendMouseButtonEvent(x,y,0,false,game,0)
+end)
+end)
+return true
+end
+finish=function(restoreMode)
+if stopped then
+return
+end
+stopped=true
+U.killAim.active=false
+U.killAim.shotUntil=0
+U.killAim.part=nil
+U.killAim.shotgun=false
+if connection then
+pcall(function()
+connection:Disconnect()
+end)
+connection=nil
+end
+local currentChar=player.Character
+if currentChar==myChar and currentChar.Parent then
+local currentRoot=currentChar:FindFirstChild("HumanoidRootPart")
+local currentHum=currentChar:FindFirstChildOfClass("Humanoid")
+if currentRoot then
+pcall(function()
+currentRoot.Anchored=savedAnchored
+currentRoot.CFrame=homeCFrame
+currentRoot.AssemblyLinearVelocity=Vector3.zero
+currentRoot.AssemblyAngularVelocity=Vector3.zero
+end)
+end
+if currentHum then
+pcall(function()
+currentHum.AutoRotate=savedAutoRotate
+end)
+if originalTool and originalTool.Parent and originalTool:IsDescendantOf(player) then
+pcall(function()
+currentHum:EquipTool(originalTool)
+end)
+else
+pcall(function()
+currentHum:UnequipTools()
+end)
+end
+end
+end
+if savedCameraType~=nil and camera then
+pcall(function()
+camera.CameraType=savedCameraType
+end)
+end
+if savedMouseBehavior~=nil then
+pcall(function()
+UserInputService.MouseBehavior=savedMouseBehavior
+end)
+end
+if U.killToken==token then
+U.killActive=false
+U.killToken=nil
+U.killMode=nil
+end
+if U.killStop==stopFunction then
+U.killStop=nil
+end
+if restoreMode then
+restorePreviousStand()
+end
+end
+stopFunction=function(restoreMode)
+finish(restoreMode~=false)
+end
+U.killStop=stopFunction
+local initialRoot,initialPart=currentTarget()
+if not initialRoot or not initialPart then
+finish(true)
+U.notify("Kill","Target not ready")
+return
+end
+placeStand(initialRoot)
+updateAim(initialPart)
+connection=RunService.Heartbeat:Connect(function()
+if stopped or U.killToken~=token then
+return
+end
+local targetRootPart,targetPart=currentTarget()
+if not targetRootPart or not targetPart then
+return
+end
+placeStand(targetRootPart)
+updateAim(targetPart)
+if mode=="gun" and not hooksReady and camera then
+camera.CFrame=CFrame.lookAt(myRoot.Position+Vector3.new(0,1.5,0),targetPart.Position)
+end
+end)
+U.notifyAction("Kill",target.DisplayName..(#guns>0 and " (guns)" or " (punch)"),true)
+task.spawn(function()
+local ok,err=pcall(function()
+local function alive()
+return currentTarget()~=nil
+end
+local deadline=os.clock()+U.killDuration
+local gunDeadline=deadline-U.killGunPhaseReserve
+local function equipGun(gun)
+if gun.Parent==myChar then
+return true
+end
+pcall(function()
+myHum:UnequipTools()
+end)
+task.wait(0.05)
+pcall(function()
+myHum:EquipTool(gun)
+end)
+local waitUntil=os.clock()+0.6
+while not stopped and U.killToken==token and os.clock()<waitUntil and gun.Parent~=myChar do
+task.wait(0.03)
+end
+if gun.Parent~=myChar then
+return false
+end
+local equipTime=tonumber(gun:GetAttribute("EquipTime")) or 0.15
+task.wait(math.clamp(equipTime,0.05,0.5))
+return true
+end
+local function reloadGun(gun)
+if gun:GetAttribute("IsReloading")==true then
+return
+end
+pressKey(Enum.KeyCode.R,0.05)
+local waitUntil=os.clock()+U.killReloadWait
+while not stopped and U.killToken==token and os.clock()<waitUntil do
+task.wait(0.08)
+if not alive() then
+return
+end
+local empty,reloading,known=U.killGunAmmoState(gun)
+if not known then
+return
+end
+if not reloading and not empty then
+return
+end
+end
+end
+if mode=="gun" then
+for _,gun in ipairs(guns) do
+if alive() and os.clock()<gunDeadline and gun.Parent then
+activeGun=gun
+if equipGun(gun) then
+local reloads=0
+local shots=0
+while alive() and os.clock()<gunDeadline and shots<U.killMaxShots do
+if gun.Parent~=myChar then
+if not equipGun(gun) then
+break
+end
+end
+local targetRootPart,targetPart=currentTarget()
+if not targetRootPart or not targetPart then
+break
+end
+local empty,reloading,known=U.killGunAmmoState(gun)
+if reloading then
+task.wait(0.08)
+elseif empty then
+if reloads>=U.killMaxReloads then
+break
+end
+reloads=reloads+1
+reloadGun(gun)
+local stillEmpty=U.killGunAmmoState(gun)
+if stillEmpty then
+break
+end
+else
+aimAt(targetPart)
+clickAt(targetPart)
+pcall(function()
+gun:Activate()
+end)
+shots=shots+1
+local fireRate=tonumber(gun:GetAttribute("FireRate")) or 0.12
+task.wait(math.clamp(fireRate,0.05,0.5))
+end
+end
+end
+activeGun=nil
+end
+end
+end
+if alive() and os.clock()<deadline then
+mode="punch"
+U.killMode=mode
+U.killAim.active=false
+U.killAim.shotUntil=0
+activeGun=nil
+pcall(function()
+myHum:UnequipTools()
+end)
+task.wait(0.12)
+local nextPunch=0
+while alive() and os.clock()<deadline do
+local targetRootPart,targetPart=currentTarget()
+if not targetRootPart or not targetPart then
+break
+end
+local now=os.clock()
+if now>=nextPunch then
+pressKey(Enum.KeyCode.F,0.05)
+nextPunch=os.clock()+U.killPunchInterval
+end
+task.wait(0.05)
+end
+end
+local killed=false
+if targetHum then
+pcall(function()
+killed=targetHum.Health<=0
+end)
+end
+if stopped or U.killToken~=token then
+return
+end
+if killed then
+U.notifyAction("Kill",target.DisplayName.." killed",true)
+elseif player.Character~=myChar or myHum.Parent==nil or myHum.Health<=0 then
+U.notifyAction("Kill","Stand lost",false)
+elseif target.Parent==nil or target.Character~=targetChar then
+U.notifyAction("Kill","Target lost",false)
+else
+U.notifyAction("Kill","Could not kill "..target.DisplayName,false)
+end
+finish(true)
+end)
+if not ok then
+local wasActive=U.killToken==token and not stopped
+finish(false)
+if wasActive then
+warn("[Asterion] kill failed:",err)
+U.notifyAction("Kill","Stopped: script error",false)
+end
+end
+end)
+end
 U.runChatCommandCore=function(command, args, stand)
 if command=="goto" then
 U.chatGoto(args)
@@ -11896,6 +12567,8 @@ elseif command=="wgoto" then
 U.chatWGoto(args, stand)
 elseif command=="fling" then
 U.chatFling(args)
+elseif command=="kill" then
+U.runKillCommand(args or "")
 elseif command=="summon" then
 local target=U.findStandPlayer()
 if not target then
