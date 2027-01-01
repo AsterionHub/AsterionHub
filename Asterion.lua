@@ -753,6 +753,7 @@ U.standBaseCommandDefs={
 { "vanish/fvanish", "Stay 20 below / 2000 above the stand user" },
 { "fix", "Stop all tasks then summon behind the stand user" },
 { "float [speed] [player]", "Float under the stand user or a named player; lifts you if no target" },
+{ "say <message>", "Make the stand say a message in chat" },
 { "annoy / fannoy <player>", "Front stare or exact overlap; rerun stops" },
 { "protect/unprotect", "Fling players near user / turn protect off" },
 { "spin [speed]", "Spin the stand while idle; number sets turns/sec" },
@@ -10750,6 +10751,7 @@ p .. "vanish  —  stay 20 studs below the stand user",
 p .. "fvanish  —  stay 2000 studs above the stand user",
 p .. "fix  —  stop all tasks and summon behind the stand user",
 p .. "float [speed] [player]  —  float under the stand user or a named player; lifts you if no target",
+p .. "say <message>  —  make the stand say a message in chat",
 p .. "unfloat  —  stop floating",
 p .. "annoy <player>  —  teleport in front of a player and stare",
 p .. "fannoy <player>  —  lock the stand exactly onto the target",
@@ -11458,7 +11460,10 @@ if U.standConnection==nil and U.vanishConnection==nil and U.fvanishConnection==n
 root.CFrame=root.CFrame * CFrame.Angles(0, delta, 0)
 end
 end)
-U.sendDanceEmote=function()
+U.sendChatMessage=function(message)
+if type(message)~="string" or message=="" then
+return false
+end
 local okService, textChat=pcall(function()
 return game:GetService("TextChatService")
 end)
@@ -11479,7 +11484,7 @@ end
 end
 if channel then
 local ok=pcall(function()
-channel:SendAsync("/e dance")
+channel:SendAsync(message)
 end)
 if ok then
 return true
@@ -11492,11 +11497,17 @@ local legacyChat=replicatedStorage:FindFirstChild("DefaultChatSystemChatEvents")
 local messageRequest=legacyChat and legacyChat:FindFirstChild("SayMessageRequest")
 if messageRequest and messageRequest:IsA("RemoteEvent") then
 local ok=pcall(function()
-messageRequest:FireServer("/e dance", "All")
+messageRequest:FireServer(message, "All")
 end)
 if ok then
 return true
 end
+end
+return false
+end
+U.sendDanceEmote=function()
+if U.sendChatMessage("/e dance") then
+return true
 end
 local character=player.Character
 local humanoid=character and character:FindFirstChildOfClass("Humanoid")
@@ -15841,6 +15852,25 @@ U.spinEnabled=true
 U.notify(string.format("Spin speed %g turns/sec", speed), true)
 end
 end
+elseif command=="say" then
+local message=(args or ""):match("^%s*(.-)%s*$")
+if message=="" then
+U.notify("Say", "Usage: say <message>")
+return
+end
+if #message > 200 then
+U.notify("Say", "Message too long (max 200 characters)")
+return
+end
+U.lastSaidMessage=message
+U.lastSaidAt=os.clock()
+if U.sendChatMessage(message) then
+U.notify("Say", "Sent", true)
+else
+U.lastSaidMessage=nil
+U.lastSaidAt=nil
+U.notify("Say", "Could not send message")
+end
 elseif command=="dance" then
 local raw=(args or ""):match("^%s*(.-)%s*$"):lower()
 local enable
@@ -15994,6 +16024,11 @@ U.runChatCommand(command:lower(), args or "", true)
 end
 player.Chatted:Connect(function(message)
 local trimmed=message:match("^%s*(.-)%s*$")
+if U.lastSaidMessage and U.lastSaidMessage==trimmed and os.clock()-(U.lastSaidAt or 0)<1 then
+U.lastSaidMessage=nil
+U.lastSaidAt=nil
+return
+end
 local plainCommand, plainArgs=trimmed:match("^(%S+)%s*(.-)%s*$")
 if false and plainCommand and plainCommand:lower()=="goto" then
 U.chatGoto(plainArgs)
