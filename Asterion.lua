@@ -12486,6 +12486,7 @@ U.killMode=nil
 U.killGunBurstHold=0.1
 U.gkillBurstHold=0.012
 U.gkillBehindDistance=4
+U.gkillWalkSpeed=500
 U.gkillMaxTools=8
 U.killGunModRate=0
 U.killGunModOriginals=setmetatable({},{__mode="k"})
@@ -13136,6 +13137,21 @@ if U.currentStandBaseState then
 resumeStand,resumeMode=U.currentStandBaseState()
 end
 local restoreTarget=type(options)=="table" and options.actor or nil
+local sgkillBaseMode=nil
+if stationary and resumeStand and (resumeMode=="follow" or resumeMode=="fsummon" or resumeMode=="summon") then
+sgkillBaseMode=resumeMode
+end
+local sgkillOwner=nil
+if sgkillBaseMode then
+sgkillOwner=restoreTarget
+if not (sgkillOwner and sgkillOwner.Character) then
+if U.standTarget and U.standTarget.Character then
+sgkillOwner=U.standTarget
+elseif U.findStandPlayer then
+sgkillOwner=U.findStandPlayer()
+end
+end
+end
 local function restorePreviousStand()
 if not resumeStand or U.standModeWanted==true then
 return
@@ -13198,6 +13214,7 @@ local mode=(generic or #guns>0) and "gun" or "punch"
 local homeCFrame=myRoot.CFrame
 local savedAnchored=myRoot.Anchored
 local savedAutoRotate=myHum.AutoRotate
+local savedWalkSpeed=myHum.WalkSpeed
 local originalTool=nil
 for _,child in ipairs(myChar:GetChildren()) do
 if child:IsA("Tool") then
@@ -13226,6 +13243,9 @@ U.killMode=mode
 pcall(function()
 myRoot.Anchored=false
 myHum.AutoRotate=false
+if generic and not stationary then
+myHum.WalkSpeed=U.gkillWalkSpeed or 500
+end
 end)
 pcall(function()
 myRoot.AssemblyLinearVelocity=Vector3.zero
@@ -13236,6 +13256,8 @@ local deathConnection=nil
 local aimBindName="AsterionKillAim_"..tostring({})
 local aimBound=false
 local aimLockedPart=nil
+local gkillLastTime=os.clock()
+local gkillReady=true
 local finish
 local stopFunction
 local function killAimPartCandidates(character)
@@ -13364,7 +13386,100 @@ U.notifyAction(tag,target.DisplayName.." killed",true)
 end
 local function placeStand(targetRootPart)
 if stationary then
+gkillReady=true
+if sgkillBaseMode and sgkillOwner then
+local ownerChar=sgkillOwner.Character
+local ownerRoot=ownerChar and ownerChar:FindFirstChild("HumanoidRootPart")
+if ownerRoot then
+if sgkillBaseMode=="follow" then
+local speed=U.followWalkSpeed or 50
+if myHum.WalkSpeed~=speed then
+pcall(function()
+myHum.WalkSpeed=speed
+end)
+end
+local now=os.clock()
+local dt=now-gkillLastTime
+gkillLastTime=now
+if dt<0 then
+dt=0
+elseif dt>0.1 then
+dt=0.1
+end
+local look=ownerRoot.CFrame.LookVector
+local flatLook=Vector3.new(look.X,0,look.Z)
+if flatLook.Magnitude<0.001 then
+flatLook=Vector3.new(0,0,-1)
+else
+flatLook=flatLook.Unit
+end
+local goal=ownerRoot.CFrame.Position-flatLook*4
+local position=myRoot.CFrame.Position
+local offset=goal-position
+local distance=offset.Magnitude
+if distance>0.001 and dt>0 then
+position=position+offset.Unit*math.min(distance,speed*dt)
+end
+myRoot.CFrame=CFrame.lookAt(position,position+flatLook)
+else
+local offsetY=sgkillBaseMode=="fsummon" and 0 or 3
+myRoot.CFrame=ownerRoot.CFrame*CFrame.new(-2.5,offsetY,4)*CFrame.Angles(0,U.spinAngle or 0,0)
+end
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
+return
+end
+end
 myRoot.CFrame=homeCFrame
+myRoot.AssemblyLinearVelocity=Vector3.zero
+myRoot.AssemblyAngularVelocity=Vector3.zero
+pcall(function()
+if myHum:GetState()==Enum.HumanoidStateType.Freefall then
+myHum:ChangeState(Enum.HumanoidStateType.Running)
+end
+end)
+return
+end
+if mode=="gun" and generic then
+local speed=U.gkillWalkSpeed or 500
+if myHum.WalkSpeed~=speed then
+pcall(function()
+myHum.WalkSpeed=speed
+end)
+end
+local now=os.clock()
+local dt=now-gkillLastTime
+gkillLastTime=now
+if dt<0 then
+dt=0
+elseif dt>0.1 then
+dt=0.1
+end
+local targetPos=targetRootPart.Position
+local flatLook=targetRootPart.CFrame.LookVector
+flatLook=Vector3.new(flatLook.X,0,flatLook.Z)
+if flatLook.Magnitude<0.001 then
+flatLook=Vector3.new(0,0,-1)
+else
+flatLook=flatLook.Unit
+end
+local goal=targetPos-flatLook*(U.gkillBehindDistance or 4)
+local position=myRoot.CFrame.Position
+local offset=goal-position
+local distance=offset.Magnitude
+local remaining=distance
+if distance>0.001 and dt>0 then
+local step=math.min(distance,speed*dt)
+position=position+offset.Unit*step
+remaining=distance-step
+end
+gkillReady=remaining<=0.05
+myRoot.CFrame=CFrame.lookAt(position,position+flatLook)
 myRoot.AssemblyLinearVelocity=Vector3.zero
 myRoot.AssemblyAngularVelocity=Vector3.zero
 pcall(function()
@@ -13688,6 +13803,7 @@ end
 if currentHum then
 pcall(function()
 currentHum.AutoRotate=savedAutoRotate
+currentHum.WalkSpeed=savedWalkSpeed
 end)
 if not generic then
 if originalTool and originalTool.Parent and originalTool:IsDescendantOf(player) then
@@ -13839,6 +13955,9 @@ end)
 if not okTarget then
 break
 end
+if not gkillReady then
+task.wait(0.03)
+else
 local empty,reloading,known=U.killGunAmmoState(gun)
 if reloading then
 task.wait(0.08)
@@ -13868,6 +13987,7 @@ end
 end
 end
 end
+end
 if not stopped and U.killToken==token and alive() and os.clock()<deadline then
 if generic then
 local fallbackTool=activeTool
@@ -13886,6 +14006,9 @@ end)
 if not okTarget then
 break
 end
+if not gkillReady then
+task.wait(0.03)
+else
 spamReload()
 if canModifyTool(fallbackTool) then
 pcall(U.killGunModApply,fallbackTool)
@@ -13896,6 +14019,7 @@ break
 end
 if not okShot then
 task.wait(U.gkillBurstHold or 0.012)
+end
 end
 end
 else
